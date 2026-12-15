@@ -1,0 +1,741 @@
+:root {
+	color-scheme: light dark;
+	--colour-surface: #ffffff;
+	--colour-surface-raised: #f4f5f7;
+	--colour-text: #14181f;
+	--colour-text-muted: #5b6472;
+	--colour-accent: #3b5bdb;
+	--colour-danger: #b42318;
+	--colour-border: #d3d7de;
+	--space-1: 0.25rem;
+	--space-2: 0.5rem;
+	--space-3: 0.75rem;
+	--space-4: 1rem;
+	--space-5: 1.5rem;
+	--space-6: 2rem;
+	--radius-1: 0.25rem;
+	--radius-2: 0.5rem;
+	/* The one border weight the tab strip and the panel must agree on: the panel draws no top border, and the unselected tabs draw the frame's line there, while the selected tab drops that edge's width so its surface runs into the panel (see `.tabs__tab[aria-selected="true"]`), so a second weight would make that line heavier than the panel's own sides. */
+	--border-width: 1px;
+	/* The one weight the page's two framed sentences share, a banner's accent stripe and the cancelled send's danger stripe: 3 CSS px reads as a frame beside the `--space-3` padding each spends, and it is wider than `--border-width` because it marks a sentence rather than closing a box. */
+	--stripe-width: 3px;
+	/* The scale's lowest step is the size the strip's clamp falls to at the page's floor: at 300 CSS px a tab is 89 CSS px wide, its side padding leaves 72 px for text, and the widest sub-label measures 68.3 px of that at this step, so the pair fits with headroom while the 15 px step above it breaks the sub-label across two lines. That makes this the largest step of the scale that fits, which is a statement about the scale's four steps and not a measured maximum across sizes. The strip's clamp is the one rule that reads it; docs/STYLE.md, section 9.2 argues why it is a step of the scale rather than a figure of its own. */
+	--type-0: 0.75rem;
+	--type-1: 0.9375rem;
+	--type-2: 1.0625rem;
+	--type-3: 1.8125rem;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--colour-surface: #14181f;
+		--colour-surface-raised: #1d232d;
+		--colour-text: #eef1f6;
+		--colour-text-muted: #a3adbd;
+		--colour-accent: #7c93f5;
+		--colour-danger: #f27d72;
+		--colour-border: #333c4a;
+	}
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html {
+	font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+	font-size: 100%;
+	line-height: 1.5;
+}
+
+/* The page's base text is the type scale's second step rather than the size a browser falls back to, so the prose, the notices, the inputs, the tab names and every control label grow together, with the one exception the strip's clamp makes: `.tabs__tab` falls to `--type-0` as the strip narrows; docs/STYLE.md, section 9.2 argues the choice and the exception. */
+/* The page has a floor as well as no cap: below 18.75rem, 300 CSS px at the root's 16 px, the three tabs and the page's own controls cannot be laid out legibly, so the column keeps that width and the document scrolls sideways rather than squashing the strip; docs/STYLE.md, section 9.9 argues why. */
+body {
+	margin: 0;
+	min-width: 18.75rem;
+	background: var(--colour-surface);
+	color: var(--colour-text);
+	font-size: var(--type-2);
+}
+
+/* The frame takes the width the viewport gives it and nothing caps it: the padding is the page's only margin, and it comes from the spacing scale like every other gap on the page. */
+.app {
+	padding: var(--space-6) var(--space-4);
+}
+
+.app__title {
+	margin: 0 0 var(--space-3);
+	font-size: var(--type-3);
+	line-height: 1.2;
+}
+
+:focus-visible {
+	outline: 2px solid var(--colour-accent);
+	outline-offset: 2px;
+}
+
+.wallet-bar {
+	margin-top: var(--space-5);
+	padding: var(--space-4);
+	border: 1px solid var(--colour-border);
+	border-radius: var(--radius-2);
+	background: var(--colour-surface-raised);
+}
+
+.wallet-bar__row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-3);
+	align-items: center;
+	justify-content: space-between;
+}
+
+.wallet-bar__column {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+}
+
+/* The line holds the account's address span or the name its reverse record resolved, and either one has to stay inside the bar: `overflow-wrap: anywhere` gives a single-label name of up to 63 characters, or a DNS name, a break opportunity, so the name cannot set the line's minimum content width past the window the way an unbroken run would. */
+/* It is the rule the address's own span carries for the same reason, and it sits on the line as well because a resolved name is plain text with no span of its own (docs/STYLE.md, section 6.8). */
+.wallet-bar__account {
+	margin: 0;
+	font-size: var(--type-1);
+	overflow-wrap: anywhere;
+}
+
+/* The account line states the whole address while the reverse lookup runs and the name it resolved once it lands, and the two sentences are of different lengths: a 42-character address takes three lines at the page's floor while a short name takes two, so the line reserves the box the outstanding value takes and the landing changes text and nothing else. */
+/* Below a window wide enough to hold the whole connected sentence on one line the row also stacks its control under the line, because a row that kept the longer sentence beside the control and the shorter one under it would resize the bar at the moment the name arrived; above that width both sentences fit one line and the row keeps them side by side. */
+/* The account line is the row's one growing item, so it takes the width the control leaves and keeps it whatever the sentence says: a line that shrink-wrapped its own text would resize the bar the moment the name replaced the address. */
+.wallet-bar__account {
+	flex: 1 1 0%;
+	min-width: 0;
+}
+
+@media (max-width: 50rem) {
+	.wallet-bar__row:has(.wallet-bar__account) {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.wallet-bar__account {
+		flex: 0 0 auto;
+		min-height: 3lh;
+	}
+}
+
+/* A monospaced face belongs to a value a reader compares character by character: the hash inside the Etherscan sentence carries it, and the sentence around it is prose. */
+/* Every account the page prints is a `.panel__address` span, the wallet bar's connected-as line included while that line states the address, so that one class carries both the face and the wrap rule. */
+.panel__address,
+.tx__hash {
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-variant-numeric: tabular-nums;
+}
+
+/* The external-link icon is drawn at the size of the text beside it, so it follows the type token rather than a pixel figure of its own, and it is centred against that text rather than left sitting on the baseline. */
+.tx__external {
+	width: 1em;
+	height: 1em;
+	vertical-align: middle;
+}
+
+.wallet-bar__chain {
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+
+/* The page's one name entry is one row: the label names the box, the box takes the room the row has left, and its button follows on the same line until the line is too narrow to hold both. */
+.name-entry {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2) var(--space-3);
+	margin-top: var(--space-5);
+}
+
+.name-entry__label {
+	flex: 0 0 auto;
+	font-weight: 600;
+}
+
+.name-entry__field {
+	display: flex;
+	flex: 1 1 14rem;
+	min-width: 0;
+}
+
+.name-entry__actions {
+	display: flex;
+	flex: 0 0 auto;
+	gap: var(--space-2);
+}
+
+/* The refusal about the name belongs under the box it is about, so it takes a line of its own however the items above it wrapped. */
+.name-entry > .error {
+	flex: 0 0 100%;
+}
+
+/* The page's one control paint: the accent fill, the surface-coloured label and the pointing cursor belong to both accent-painted controls, so they are written once and shared. */
+/* It is grouped rather than restated per control so `.button` and the inline step control cannot drift apart on the pair `layout.spec.ts` reads off the rendered controls; the sheet's one departure from it, the records re-read that outlines the accent instead of filling with it, is the rule of its own further down. */
+.button,
+.steps__button {
+	background: var(--colour-accent);
+	color: var(--colour-surface);
+	cursor: pointer;
+}
+
+/* `.button`'s box is its label at the page's own text step plus one spacing step a side: the single line box at 1.25 and the padding come to 39.25 CSS px at the base step, and the minimum height rounds that up to the 40 CSS px a thumb needs, whatever the label wraps to. */
+.button {
+	min-height: 2.5rem;
+	padding: var(--space-2);
+	border: 1px solid var(--colour-accent);
+	border-radius: var(--radius-1);
+	font: inherit;
+	line-height: 1.25;
+}
+
+/* A disabled inline control dims and refuses the pointer exactly as a disabled `.button` does, so the two share the block rather than restating the pair: the rule that makes a control inline must not be the rule that loses its disabled state. */
+.button[disabled],
+.steps__button[disabled] {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
+/* A spinner is drawn rather than written: an empty span keeps the mark out of the page's text, and its size is in `em` so it follows the type token of whatever holds it — the status line it fills, or the control label it stands beside. */
+.spinner {
+	display: inline-block;
+	width: 1em;
+	height: 1em;
+	border: 2px solid currentColor;
+	border-right-color: transparent;
+	border-radius: 50%;
+	animation: spinner 0.8s linear infinite;
+}
+
+@keyframes spinner {
+	to {
+		transform: rotate(1turn);
+	}
+}
+
+/* A control's spinner sits one spacing step clear of the label that follows it: it draws with `currentColor`, so the control's colour, disabled opacity and focus ring are what it wears. */
+.button .spinner,
+.steps__button .spinner {
+	margin-right: var(--space-1);
+}
+
+/* The warning's own mark sits the same spacing step clear of the sentence it opens, in a rule of its own because the `⚠️` is a colour emoji the platform draws rather than a ring drawn with `currentColor`: the spacing is all it shares with the two control marks, and a later declaration written for one of those must not reach a paragraph's glyph. */
+.notice__mark {
+	margin-right: var(--space-1);
+}
+
+/* A `.button` centres its mark on the label's line rather than resting the mark's bottom edge on the baseline, which the control's 1.25 line box has the room for. */
+.button .spinner {
+	vertical-align: middle;
+}
+
+/* The inline control states `line-height: 1em`, so a mark centred with `vertical-align: middle` reaches below the 17 px content line rather than staying inside it: pinned to the top of the line box instead, the mark stays within that 17 px, and a running control keeps the idle control's 23 CSS px box and its item's 25.5 px line box, which `test/browser/layout.spec.ts` measures while a step's send is held. */
+/* This is the one `vertical-align` this selector gets, so that geometry is a declaration of its own rather than a value that has to outrank an earlier one. */
+.steps__button .spinner {
+	vertical-align: top;
+}
+
+/* A reader who asked for no motion keeps the drawn ring and its name, and only the rotation stops: hiding the mark would leave the wait unstated for the reader who asked to be spared its movement. */
+@media (prefers-reduced-motion: reduce) {
+	.spinner {
+		animation: none;
+	}
+}
+
+.notice {
+	margin: 0;
+	color: var(--colour-text-muted);
+}
+
+/* A refusal or an unsupported answer covers the panel it is about, and `overflow-wrap: break-word` breaks a word that would otherwise overflow its line. That property does not lower the block's minimum content width, though, so a sentence naming a whole address can still widen the panel it sits in, and what keeps one inside is the address's own span: `.panel__address` carries `overflow-wrap: anywhere`. */
+.banner {
+	margin: 0;
+	padding: var(--space-3);
+	border-left: var(--stripe-width) solid var(--colour-accent);
+	border-radius: var(--radius-1);
+	background: var(--colour-surface);
+	font-size: var(--type-1);
+	overflow-wrap: break-word;
+}
+
+.error {
+	margin: 0;
+	color: var(--colour-danger);
+	font-size: var(--type-1);
+}
+
+.status {
+	margin: var(--space-3) 0 0;
+	color: var(--colour-text-muted);
+	font-size: var(--type-1);
+}
+
+/* One clipping technique over three selectors, written as two rules and argued once in docs/STYLE.md, section 9.2. */
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* The status region is the one surface clipped while it has nothing to say: it is the whole content of a live region a panel mounts before its round starts, so an empty one must cost no space, and its two always-present lines are the Reverse tab's values rather than a sentence the panel reserves a place for. */
+/* The `min-height` is cleared as well, because the reservation below would otherwise give the clipped box back the height it is clipped out of the flow for. */
+.status:empty,
+.status:has(.status__line):not(:has(.status__line:not(:empty))) {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	min-height: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* A slot a sentence or a figure lands in keeps its box in every state, so a landing changes the text inside it rather than deciding whether the block around it exists: a price block's lines, the Renew tab's owner row, the Reverse tab's refusal slots and its mismatch paragraph are all on the page from the first paint. */
+/* The box reserved is what the slot holds on the ordinary path — one line of its own type, and for a banner that line plus the padding its own rule gives it — so an ordinary value fits it exactly, and a refusal, a mismatch or a state sentence that needs more takes the lines it wraps to and moves the rows below it down. */
+/* Every figure below is a measurement of the rendered page rather than arithmetic, and docs/DESIGN.md, "The tabbed shell and the one name", carries each one beside the width it was taken at. */
+.panel__slot {
+	min-height: 1lh;
+}
+
+.quote__line,
+.quote__total {
+	min-height: 1lh;
+}
+
+/* A banner's box is its line plus the spacing step it pads itself with, so the reserved box and a one-line sentence are the same height and a longer refusal grows the box by whole lines. */
+/* Its frame and its surface are drawn only while it states something, so an empty banner shows neither a stripe nor a panel over the line it reserves. */
+.banner.panel__slot {
+	min-height: calc(1lh + 2 * var(--space-3));
+}
+
+.banner.panel__slot:empty {
+	border-left-color: transparent;
+	background: transparent;
+}
+
+/* The read region holds a mark while its round runs and the sentence that round landed once it lands, so the region reserves its own line boxes — 45 CSS px of a 22.5 px line box — and a landing changes the text of a box the panel already has instead of resizing the region: a name in its grace period and a name that was never registered are the two longest of those sentences, and the bands below the step raise the reservation to the lines they take there. */
+/* The reserved second line is the room the region keeps below an ordinary state sentence at a wide window, and it is the price of all three ordinary landings: the box is the same height whichever sentence lands in it. A released name's sentence is the region's exceptional landing: the region grows by the lines such a sentence takes rather than reserving for them (docs/DESIGN.md, "The tabbed shell and the one name"). */
+.status {
+	min-height: 2lh;
+}
+
+/* A region that answers for two systems holds one line per system rather than one sentence: each line is a block, so the pair reads down the panel and the region keeps the shape the live region rules give it. */
+.status__line {
+	display: block;
+	min-height: 1lh;
+}
+
+/* A long unbroken token — a stored value, a hash, a 42-character address — breaks at the width the block has rather than running past it. */
+.notice,
+.error,
+.status,
+.tx__line,
+.panel__meta,
+.steps__item,
+.renew__hint,
+.quote__line,
+.quote__total {
+	overflow-wrap: break-word;
+}
+
+/* A cancellation the wallet reported is the operation not doing what the reader asked, which is the one thing the danger colour says: the sentence wears that paint and the box draws an edge of it at the panel's full width, because a flow that moved nothing is a failure to be met rather than a line of prose, and the view writes the modifier beside the class so the warning's paint outranks `.notice`'s by two classes rather than by the order the rules sit in the sheet. */
+.notice.notice--warning {
+	padding: var(--space-3);
+	border-left: var(--stripe-width) solid var(--colour-danger);
+	border-radius: var(--radius-1);
+	background: var(--colour-surface-raised);
+	color: var(--colour-danger);
+}
+
+/* A full address is 42 characters with no break opportunity in it, so a sentence that names one lets it wrap anywhere rather than widening the narrow window it sits in, and the reader still gets the whole address as text; docs/STYLE.md, section 6.8 argues why it is never abbreviated. */
+.panel__address {
+	overflow-wrap: anywhere;
+}
+
+/* A transaction hash is 66 characters of one word, so the sentence that reports it places a break inside it rather than widening the panel it sits in: at 360px the sentence wraps and the page does not scroll sideways at the moment it reports a transaction. */
+.tx__hash {
+	overflow-wrap: anywhere;
+}
+
+/* The block holds the strip, the panel it opens and the two notices the strip closes with, and this margin is the step between the name box above it and the tabs. */
+.tabs {
+	margin-top: var(--space-5);
+}
+
+/* The strip is one row of three tabs at every width rather than a wrapping row: the three share the width the strip has, with no gutter between them and no breakpoint to keep in step with the copy. */
+/* It is also the container its own tabs size their text against, and its tabs sit adjacent so the frame they draw runs on across a join; docs/STYLE.md, section 9.9 argues why the size is declared on the tab rather than here. */
+.tabs__list {
+	display: flex;
+	flex-wrap: nowrap;
+	container-type: inline-size;
+}
+
+/* The size is stated through the shell's own child selector, which outranks both blocks, so a paragraph carrying either class reads at the base step whatever order the rules sit in the sheet rather than only while `.tabs__notice` comes last. */
+.tabs > .tabs__notice {
+	margin: var(--space-3) 0 0;
+	font-size: var(--type-2);
+}
+
+/* An empty region reserves no space: a region with nothing to say is rendered with no child at all rather than with an empty string, so it is empty by definition and a reader who never sees a notice gets no gap under the panel. */
+.tabs > .tabs__notice:empty {
+	margin: 0;
+}
+
+/* The right-hand border is zero because the tab on the right of a join draws the side the two share, and the corners two tabs face each other with are square. */
+/* docs/STYLE.md, section 9.9 argues both, and section 9.2 why the tab takes a zero basis and carries the clamp rather than the strip. */
+.tabs__tab {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--space-1);
+	min-width: 0;
+	/* The side padding is one spacing step rather than the three its height takes, because the four pixels it gives back on each side are what the line under a tab's name needs at the floor: at 300 CSS px a tab holds 72 px of text beside that padding, and the widest sub-label is 68.3 px of it. */
+	padding: var(--space-3) var(--space-2);
+	border: var(--border-width) solid var(--colour-border);
+	border-right-width: 0;
+	border-radius: 0;
+	background: var(--colour-surface-raised);
+	color: var(--colour-text-muted);
+	font: inherit;
+	/* The `34` is the label length the middle term divides the strip's width by, and it bakes in the three equal tabs: a tab holds a third of the strip, so a fourth tab would have to revisit the figure. */
+	/* The floor is the scale's lowest step rather than the one below the base step, because the strip falls further than the rest of the page: the sub-label is twelve characters long, and at 300 CSS px the 15 px step breaks it across two lines inside its tab. */
+	font-size: clamp(var(--type-0), calc(100cqi / 34), var(--type-2));
+	overflow-wrap: break-word;
+	text-align: left;
+	cursor: pointer;
+}
+
+/* The first tab and the last one turn the frame's two outer top corners, at the radius the panel's bottom corners carry, because those are the only corners of the strip a curve belongs on. */
+.tabs__tab:first-child {
+	border-radius: var(--radius-2) 0 0 0;
+}
+
+/* The last tab ends the row, so it draws the right-hand border the two before it leave to their neighbour: that one line is the frame's own right side, at the panel's weight. */
+.tabs__tab:last-child {
+	border-right-width: var(--border-width);
+	border-radius: 0 var(--radius-2) 0 0;
+}
+
+/* The selected tab draws no bottom edge at all: its width is zero rather than a colour, and the padding it takes back in that width's place keeps its box the height of every other tab, so its own surface runs on into the panel below it with no line and no gap, and no text moves as the reader walks the strip. */
+/* Selection is the surface and the text colour and nothing else: the selected tab keeps the border colour its neighbours and the panel draw on the three edges that remain, so the strip stays one frame with one tab lifted out of it rather than one tab outlined against the rest. */
+.tabs__tab[aria-selected="true"] {
+	border-bottom-width: 0;
+	padding-bottom: calc(var(--space-3) + var(--border-width));
+	background: var(--colour-surface);
+	color: var(--colour-text);
+}
+
+.tabs__name {
+	font-weight: 600;
+}
+
+/* The sub-label carries the first type step's ratio to the second, so the pair falls together and the line under a tab's name never outgrows it (docs/STYLE.md, section 9.2). */
+.tabs__sublabel {
+	font-size: 0.88em;
+}
+
+/* The panel's top edge is the strip's bottom edge: no margin and no top border separate them, its top corners are square because the tabs above them are square where they meet it, and its bottom corners carry the radius the strip's top corners carry. */
+.tabs__panel {
+	padding: var(--space-5);
+	border: var(--border-width) solid var(--colour-border);
+	border-top: none;
+	border-radius: 0 0 var(--radius-2) var(--radius-2);
+	background: var(--colour-surface);
+}
+
+/* The panel body and the sets of lines inside it share one vertical rhythm at two scopes, so one rule states it and two classes keep the scopes apart: `.tabs__body` is the one body wrapper a panel renders, and `.stack` is a block of lines within it. */
+.tabs__body,
+.stack {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+}
+
+/* A stack stretches its children to its own width, which is what a banner, a list and a group of rows each want and what a control must not have: a control's width is its own label plus its padding, so the one control a stack holds directly keeps its own width by sitting at the column's start instead of filling it. */
+/* The clear of the `.gwei` primary name is that control, and it is the only `.button` any `.stack` holds directly, so this is the rule rather than a class of its own: a box that stretched would state a width its label does not, and at the page's 300px floor the same rule is what keeps it inside the column while the label wraps. */
+.stack > .button {
+	align-self: flex-start;
+}
+
+/* The stored-value line under a record's box reserves one line whatever it holds: a row whose hint adds nothing — a content hash the box already spells, a record that holds nothing — would otherwise be a line shorter than the same row while its value was still outstanding, and every row under it would move. */
+/* `1lh` is the line box the hint's own type sets, so an empty hint is the box of a one-line value with nothing drawn in it. */
+/* A text value long enough to wrap past that line grows the row, and the rule reserves nothing beyond the one line, because the length of a record's text is the reader's. */
+/* The hint carries no margin of its own, so the group's own gap is the only space between two rows. */
+.renew__hint {
+	margin: 0;
+	color: var(--colour-text-muted);
+	font-size: var(--type-1);
+	min-height: 1lh;
+}
+
+.renew__field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	align-items: flex-start;
+}
+
+.renew__label {
+	font-weight: 600;
+}
+
+.renew__input,
+.name-entry__input {
+	width: 100%;
+	min-width: 0;
+	padding: var(--space-2);
+	border: 1px solid var(--colour-border);
+	border-radius: var(--radius-1);
+	background: var(--colour-surface);
+	color: var(--colour-text);
+	font: inherit;
+}
+
+/* The one cap the sheet puts on a control: `width` is what sizes these fields — `100%` in the pair `.renew__input` shares with `.name-entry__input`, `auto` on an adder's field — while these two are the only fields it caps, because both hold a bounded figure, a renewal period of at most two digits and a SLIP-44 coin type of at most ten, so the box is measured in `ch` and follows the page's text size. */
+/* The cap is the box's outer width, because the sheet sets `box-sizing: border-box` on every element, so it has to cover the widest value plus the padding and the border the box spends: at `14ch` the ten digits of `4294967295` fit the content box once one spacing step a side and the 2px border are taken out of it. */
+.renew__input--narrow {
+	max-width: 14ch;
+}
+
+.renew__input[aria-invalid="true"],
+.name-entry__input[aria-invalid="true"] {
+	border-color: var(--colour-danger);
+}
+
+/* The frozen box dims and refuses the cursor exactly as the disabled button beside it does, so it does not read as an editable one. */
+.name-entry__input[disabled] {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
+/* A panel's meta line states a fact or a reason beside its control, and its address is the account a refusal names: both are rendered by more than one panel, so they carry a block of their own and no rule for one tab's form can reach them. */
+.panel__meta {
+	margin: 0;
+	color: var(--colour-text-muted);
+	font-size: var(--type-1);
+}
+
+/* An owner row names another account beside its own words, and a 42-character address has no break opportunity in it: the row reserves the one line its two address forms take at a wide window, measured at 1280 CSS px, where `Owner: Someone else (` and the whole checksummed address fit the row's own width together. */
+/* The sentence a wrapped name states when its wrapper names no holder is this row's one exceptional form: prose whose length the sheet cannot size, it grows the row by the lines it takes where they run past the reservation and moves the price block below it down, and the row's narrow reservation covers all three forms instead (see the band at the foot of the sheet). */
+.panel__owner {
+	min-height: 1lh;
+}
+
+/* The action row and the re-read at the foot are the record editor's alone: the other two panels end on the controls their step lists carry. */
+.panel__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-3);
+	align-items: center;
+}
+
+/* The control runs the records read again and writes nothing, so it paints the accent as an outline rather than in `.button`'s accent fill, and that outline is the sheet's one departure from the accent paint (docs/STYLE.md, section 9.9). */
+/* It shares the `.panel__actions` row with the Save control in every state past the wallet gate, so it is never alone there: after a failed read the Save control beside it is disabled. */
+.panel__refresh {
+	background: transparent;
+	color: var(--colour-accent);
+}
+
+/* The steps of a process the panel drives are a numbered list, because the order is the fact the list states: the item keeps `display: list-item`, and its control is the first word of the item's own flow content rather than a block beside it, so a long sentence wraps as text and the control travels with the word it stands in for instead of leaving the panel on a narrow window. */
+.steps {
+	margin: 0;
+	padding-left: var(--space-5);
+}
+
+/* One spacing step between two steps keeps their controls from reading as one row, and the rule starts at the second item because the lead-in above the list takes the stack's own gap to the first one. */
+.steps__item + .steps__item {
+	margin-top: var(--space-2);
+}
+
+/* An item is at least its own one-line sentence tall, so the approval's amount line keeps the item's height when an answer leaves that line with nothing to state: the line is the item's only figure, and an item that lost it would shorten the list under it. */
+.steps__item {
+	min-height: 1lh;
+}
+
+/* The narrow band's reservations come after every rule they amend, because a media query adds no specificity of its own: the figure a matching rule above declares would outrank them from below regardless of the band. */
+@media (max-width: 50rem) {
+	/* The band holds the three lines the longest ordinary state sentence takes across it: an active name takes two lines at the floor and one from 360 CSS px, a name in its grace period three up to 410 and two above that, and a name that was never registered three from 357. */
+	/* The fourth line a name that was never registered takes below 357 is a band of its own, stated after this block at 22.25rem, so the line is spent only where the sentence takes it: at 360 an active name leaves two of these three lines blank and a grace sentence leaves none. */
+	.status {
+		min-height: 3lh;
+	}
+
+	/* The Reverse tab's `.eth` line wraps even for an ordinary name, so each line reserves the two it needs at the narrow end of the band. */
+	.status__line {
+		min-height: 2lh;
+	}
+
+	/* A step's item holds a control and the sentence it opens, and the approval's amount is the only figure that lands in one: the item reserves two lines for that sentence rather than the four the whole sentence could ever take. */
+	.steps__item {
+		min-height: 2lh;
+	}
+
+	/* The three forms of the owner row take three lines in a narrow column — both address forms included, because a 42-character address in its monospaced face takes two of the three on its own — so the row reserves the three and none of them grows it. */
+	.panel__owner {
+		min-height: 3lh;
+	}
+
+	/* The allowance line names the longest label in either price block, so it reserves two lines where the block's other three keep their single line. */
+	.quote__line--allowance {
+		min-height: 2lh;
+	}
+
+	/* The balance line is the allowance line's second case: a six-figure balance pushes it past one line as well, measured at 320 and at 360 CSS px, so it reserves the same two lines. */
+	.quote__line--balance {
+		min-height: 2lh;
+	}
+}
+
+/* The page's floor band for the two reservations that take a second line only there, where the panel's column is 218 CSS px wide: the `.eth` block's total reads `Total: 1.00 USDC for 1 year.` in two lines at 300-302 CSS px and in one from 303, and a text record's hint reserves its second line at 300-315 and one from 316, because a text value's own length decides the lines it takes — the stored avatar URL takes one line at 1600 CSS px, two at 360 and three at 300, so the row grows 22.5 CSS px with that value at both of those widths. */
+/* Both reserve the second line across the whole band, so a window at the floor states one height before its answer and after it wherever the value fits that line, and a text value that needs a third line takes it as a growth of its own row; the total's own wrap point is 302, so from 303 to 315 it carries a line its sentence does not take, because one band for the floor is one rule where two figures seventeen pixels apart would be two. */
+@media (max-width: 19.6875rem) {
+	.quote__total {
+		min-height: 2lh;
+	}
+
+	.renew__hint {
+		min-height: 2lh;
+	}
+}
+
+/* An account row's hint states a 42-character address beside its `On chain: ` prefix, and that address has no break opportunity in it: on a full-width row the pair takes the one line the base rule reserves from 490 CSS px up and two lines from 489 down to 423, measured on the rendered page at each boundary. */
+/* The boundaries hold for the monospace stack the sheet ships, because the lines a 42-character address takes follow that face's advance width as much as the width of the column it is drawn in. */
+/* The two bands are stated after the floor band because a media query adds no specificity of its own: the second line a text value takes there is declared for a class of equal weight, and the later rule is the one that applies below 423 CSS px. */
+@media (max-width: 30.5625rem) {
+	.renew__hint--address {
+		min-height: 2lh;
+	}
+}
+
+/* The address alone stops fitting the line under the prefix from 422 CSS px down, so the pair needs three lines there rather than the two the band above reserves: the address has no break opportunity in it, so nothing shortens the line it takes. */
+@media (max-width: 26.375rem) {
+	.renew__hint--address {
+		min-height: 3lh;
+	}
+}
+
+/* The read region's fourth line, stated after the narrow band because a media query adds no specificity of its own: both bands match below 22.25rem, and the later rule is the one that applies there. */
+/* The figure is the longest ordinary sentence's own wrap point — a name that was never registered, 118 characters, four lines to 356 CSS px and three from 357 — so the line is reserved where the sentence takes it and not above. */
+@media (max-width: 22.25rem) {
+	.status {
+		min-height: 4lh;
+	}
+}
+
+/* A step's control is the first word of its item's sentence rather than a block beside it, so it takes the page's control paint from the grouped rule above and its border and padding from the user agent: `.button`'s 40 CSS px floor, its spacing-step padding, its accent border and its radius would drop the word out of the sentence it opens. */
+/* Its type is the page's own, as every control label's is, and `line-height: 1em` is what keeps that type from growing the line: measured on the rendered page at 1280×800, at 1600×900 and at 360×640, on both step lists, `font: inherit` alone is a 31.5 CSS px box in an item whose line box is then 31.5 px, while `font: inherit; line-height: 1em` is a 23 CSS px box in the sentence's own 25.5 px line box. `test/browser/layout.spec.ts` reads both halves of that pair off a probe button beside every control at every one of those widths. */
+/* The control keeps the user agent's own border and padding — a 2 px outset border and 1 px vertical and 6 px horizontal padding — together with the base step's 17 px label, which is a 23 CSS px box inside that 25.5 px line box: the appearance was chosen in a browser and approved rather than argued (docs/STYLE.md, section 9.2), and nothing else is declared on it, because every further figure would be a property the page's own defaults already answer. */
+.steps__button {
+	font: inherit;
+	line-height: 1em;
+}
+
+.tx__result {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+}
+
+.quote {
+	padding: var(--space-4);
+	border: 1px solid var(--colour-border);
+	border-radius: var(--radius-2);
+	background: var(--colour-surface-raised);
+	font-variant-numeric: tabular-nums;
+}
+
+.quote__title {
+	margin: 0 0 var(--space-2);
+	font-size: var(--type-2);
+}
+
+.quote__total {
+	margin: 0 0 var(--space-1);
+	font-weight: 600;
+}
+
+.quote__line {
+	margin: 0 0 var(--space-1);
+	font-size: var(--type-1);
+}
+
+/* One group is a heading, then a line for each record, then the group's adder: every row closes its line and takes the group's full width, because a record's box and the hint under it are read as one value, and a row a fraction of the group wide wraps an address the reader copies character by character. */
+.records__group {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-3);
+	padding: var(--space-3);
+	border: 1px solid var(--colour-border);
+	border-radius: var(--radius-2);
+	background: var(--colour-surface-raised);
+}
+
+/* The heading and the adder each close the line they are on, whatever the rows before them wrapped to. */
+.records__title {
+	flex: 1 0 100%;
+	margin: 0;
+	font-size: var(--type-2);
+}
+
+/* A row closes its line whatever it holds, which is the basis the heading and the adder already take. */
+/* It may be narrower than the longest run of characters it holds, because its hint breaks a whole address across lines: without that the item's min-content width would widen the group past the window. */
+.records__row {
+	display: flex;
+	flex: 1 0 100%;
+	flex-direction: column;
+	gap: var(--space-1);
+	min-width: 0;
+}
+
+/* A row's three parts are one compressed unit, and an adder stands in the group it adds to, so the two take the same caption step: the label reads the secondary step rather than the page's own, which makes it the caption over the box it names rather than a sentence, and the hint under that box keeps that same step. */
+.records__row .renew__label,
+.records__adder .renew__label {
+	font-size: var(--type-1);
+}
+
+/* The two boxes spend one spacing step above and below their line rather than two, which is the whole of a row's vertical give: a 25.5 CSS px line box, the step over and under it and the 2 px border come to a 35.5 CSS px box, against the 43.5 the shared rule gives the name box and the renewal period's field. The 40 CSS px floor the layout suite pins is `.button`'s and no case sweeps an input; this box still clears the 24 CSS px WCAG target minimum. */
+.records__row .renew__input,
+.records__adder .renew__input {
+	padding: var(--space-1) var(--space-2);
+}
+
+.records__adder {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	align-items: flex-start;
+	flex: 1 0 100%;
+	padding-top: var(--space-2);
+	border-top: 1px solid var(--colour-border);
+}
+
+/* The adder's field and its button are one row: the field takes the room the row has left, the button follows on the same line, and the row wraps the button under the field when the window cannot hold both. */
+.records__adder-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	align-items: center;
+	align-self: stretch;
+}
+
+.records__adder-row .renew__input {
+	flex: 1 1 12rem;
+	width: auto;
+}

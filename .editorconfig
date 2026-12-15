@@ -1,0 +1,15 @@
+root = true
+
+[*]
+indent_style = tab
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+# dist/ is what the build writes, vendor/ and node_modules/ are filled by the vendoring step and the package manager, test-results/, playwright-report/ and blob-report/ are what the test runs write, and bun.lock is written by the package manager.
+# Every one of them is generated and never hand-edited, so this section releases only their indentation, line endings, final newline and trailing whitespace to the generator that writes them, and it is no licence to drop a setting from a hand-written file.
+[{dist,vendor,node_modules,test-results,playwright-report,blob-report}/**,bun.lock]
+indent_style = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+end_of_line = unset

@@ -1,0 +1,7 @@
+[install]
+exact = true
+frozenLockfile = true
+
+# The test root keeps the unit suite the only thing `bun test` collects: without it a bare `bun test` also picks up `test/browser/*.spec.ts`, which are Playwright specs and fail with "Playwright Test did not expect test() to be called here".
+[test]
+root = "./test/unit"
