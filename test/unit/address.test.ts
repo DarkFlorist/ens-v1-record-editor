@@ -21,8 +21,7 @@ for (const [lowercase, checksummed] of EIP_55_VECTORS) {
 	})
 }
 
-// The module's contract is that an account is printed whole, and a run that is not 40 hex characters cannot be: it refuses one instead of printing the part of it a checksum can reach, which is the silent short address this module exists to prevent.
-// The type is `0x${string}` and carries no length, so this is the one case a caller could hand it by mistake, and the assertion names the figure it expected rather than a message about the account.
+// The module's contract is that an account is printed whole.
 test('formatAddress refuses a run that is not a 42-character address rather than printing part of one', () => {
 	assert.throws(() => formatAddress('0x5aaeb6053f3e94c9b9a09f33669435e7ef1beae'), /42-character address/u)
 	assert.throws(() => formatAddress('0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed00'), /42-character address/u)
@@ -36,7 +35,7 @@ function onlyElement(vnode: VNode<State>, what: string): ElementVNode {
 	return element
 }
 
-// An account a sentence names is printed whole in the one span the sheet gives it, so the monospaced face and the wrap rule that keeps a 42-character run inside a narrow panel reach every surface that names one.
+// An account a sentence names is printed whole in the one span the sheet gives it.
 test('addressSpan prints the whole checksummed address in the span every surface names an account with', () => {
 	for (const [lowercase, checksummed] of EIP_55_VECTORS) {
 		const span = onlyElement(addressSpan(lowercase), 'an address span')

@@ -25,11 +25,7 @@ const SERVED_TOP_LEVEL_DIRECTORIES: Readonly<Record<string, readonly string[]>> 
 	vendor: ['.js'],
 }
 
-function extensionOf(fileName: string): string {
-	return fileName.slice(fileName.lastIndexOf('.'))
-}
-
-const SERVED_EXTENSIONS: readonly string[] = [...new Set([...SERVED_TOP_LEVEL_FILES, ...Object.values(SERVED_TOP_LEVEL_DIRECTORIES).flat()].map(extensionOf))]
+const SERVED_EXTENSIONS: readonly string[] = [...new Set([...SERVED_TOP_LEVEL_FILES, ...Object.values(SERVED_TOP_LEVEL_DIRECTORIES).flat()].map((file) => file.slice(file.lastIndexOf('.'))))]
 
 export const CONTENT_TYPES: ReadonlyMap<string, string> = new Map<string, string>([
 	['.html', 'text/html; charset=utf-8'],
@@ -53,22 +49,20 @@ const REFERENCE_ATTRIBUTES: readonly string[] = ['href', 'src']
 const INLINE_IMPORT_MAP = /<script type="importmap">([\s\S]*?)<\/script>/
 export const IMPORT_MAP_PLACEHOLDER = '<!--IMPORTMAP-->'
 // An `@import url(...)` is matched by the first pattern inside the second, so it is one reference rather than two.
-const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)/g
-const CSS_IMPORT = /@import\s+(?:"([^"]*)"|'([^']*)')/g
+const CSS_REFERENCE_FORMS: readonly (readonly [RegExp, string])[] = [
+	[/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)/g, 'a url(...) reference in the stylesheet'],
+	[/@import\s+(?:"([^"]*)"|'([^']*)')/g, 'an @import in the stylesheet'],
+]
 const SCHEME_URL = /^[a-zA-Z][a-zA-Z0-9+.-]*:/
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function suffixesOf(top: string): readonly string[] | null {
-	return Object.hasOwn(SERVED_TOP_LEVEL_DIRECTORIES, top) ? SERVED_TOP_LEVEL_DIRECTORIES[top] ?? null : null
-}
-
 // The dev server takes its root from a command-line argument, so a root of `.` would answer for `.git/config`, any `.env`, and every file under `node_modules/`: a segment beginning with `.` is a dotfile, a dot-directory or a `..` climb, and `node_modules` is a development folder the served tree never carries.
 export function servedPathRefusal(requestPath: string): string | null {
 	for (const segment of requestPath.split('/')) {
-		if (segment.startsWith('.')) return `"${segment}" begins with a dot, so it names a dotfile, a dot-directory, or a climb, and the served tree carries none of those`
+		if (segment.startsWith('.')) return `"${segment}" is a dot segment, and the served tree carries no dotfile, dot-directory, or climb`
 		if (segment === 'node_modules') return '"node_modules" is a development folder, which the served tree never carries'
 	}
 	return null
@@ -91,15 +85,15 @@ function servedTreeProblem(entry: ServedTreeEntry): string | null {
 	if (segments.length === 1) {
 		if (!entry.isDirectory && SERVED_TOP_LEVEL_FILES.includes(top)) return null
 		if (entry.isDirectory && Object.hasOwn(SERVED_TOP_LEVEL_DIRECTORIES, top)) return null
-		return entry.isDirectory ? `dist/${top}/ is not one of the folders the page is served from (${Object.keys(SERVED_TOP_LEVEL_DIRECTORIES).join(', ')})` : `dist/${top} is not one of the files the page is served from (${SERVED_TOP_LEVEL_FILES.join(', ')})`
+		return entry.isDirectory ? `dist/${top}/ is not one of the served folders (${Object.keys(SERVED_TOP_LEVEL_DIRECTORIES).join(', ')})` : `dist/${top} is not one of the served files (${SERVED_TOP_LEVEL_FILES.join(', ')})`
 	}
 
-	const suffixes = suffixesOf(top)
-	if (suffixes === null) return `dist/${entry.path} sits under dist/${top}/, which the page never loads`
+	const suffixes = Object.hasOwn(SERVED_TOP_LEVEL_DIRECTORIES, top) ? SERVED_TOP_LEVEL_DIRECTORIES[top] : undefined
+	if (suffixes === undefined) return `dist/${entry.path} sits under dist/${top}/, which the page never loads`
 	if (entry.isDirectory) return null
 	if (suffixes.some((suffix) => entry.path.endsWith(suffix))) return null
-	if (entry.path.endsWith('.ts')) return `dist/${entry.path} is original source, which ships inside the .js.map files rather than as a file of its own`
-	if (entry.path.endsWith('.json')) return `dist/${entry.path} is build metadata: the build reads it from the repository and the page never loads it`
+	if (entry.path.endsWith('.ts')) return `dist/${entry.path} is original source, which ships inside the .js.map files`
+	if (entry.path.endsWith('.json')) return `dist/${entry.path} is build metadata the page never loads`
 	return `dist/${entry.path} ends in none of the suffixes ${top}/ serves (${suffixes.join(', ')})`
 }
 
@@ -161,22 +155,21 @@ function servedPathOf(reference: string): string {
 }
 
 type PageReference = { readonly subject: string; readonly reference: string }
-type PageScan = { readonly references: readonly PageReference[]; readonly problems: readonly string[] }
 
 function referenceProblem({ subject, reference }: PageReference, servedPathExists: ServedPathExists): string | null {
 	if (isExternalAddress(reference)) return null
-	if (reference.length === 0) return `${subject} is empty, so the page names no file at all`
-	if (reference.startsWith('/')) return `${subject} is "${reference}", an absolute path that leaves the folder the page is served from whenever a host mounts it under a subpath`
+	if (reference.length === 0) return `${subject} is empty, so the page names no file`
+	if (reference.startsWith('/')) return `${subject} is "${reference}", an absolute path that breaks under a subpath mount`
 	if (reference.split('/').includes('..')) return `${subject} is "${reference}", which climbs out of the served folder`
 	if (reference.includes('node_modules')) return `${subject} is "${reference}", which names a development folder that is never served`
-	if (!servedPathExists(servedPathOf(reference))) return `${subject} is "${reference}", which is no file in dist/, so a file server answers 404 and the page loads without it`
+	if (!servedPathExists(servedPathOf(reference))) return `${subject} is "${reference}", which is no file in dist/`
 	return null
 }
 
 // A map that cannot be read is reported rather than skipped, because every bare specifier the page imports resolves through it.
-function readInlineImportMap(page: string): PageScan {
+function readInlineImportMap(page: string): { readonly references: readonly PageReference[]; readonly problems: readonly string[] } {
 	const importMap = page.match(INLINE_IMPORT_MAP)
-	if (importMap === null) return { references: [], problems: ['the built page carries no inline import map, so no bare specifier the page imports resolves at all'] }
+	if (importMap === null) return { references: [], problems: ['the built page carries no inline import map'] }
 	const contents = importMap[1] ?? ''
 	if (contents.length === 0) return { references: [], problems: ['the inline import map is empty'] }
 
@@ -200,18 +193,6 @@ function readInlineImportMap(page: string): PageScan {
 	return { references, problems }
 }
 
-function pageReferences(page: string): PageScan {
-	const references: PageReference[] = []
-	for (const tag of htmlTags(page)) {
-		for (const attribute of tag.attributes) {
-			if (!REFERENCE_ATTRIBUTES.includes(attribute.name)) continue
-			references.push({ subject: `the <${tag.name}> ${attribute.name} attribute`, reference: attribute.value })
-		}
-	}
-	const importMap = readInlineImportMap(page)
-	return { references: [...references, ...importMap.references], problems: importMap.problems }
-}
-
 function problemsFor(references: readonly PageReference[], servedPathExists: ServedPathExists): readonly string[] {
 	const problems: string[] = []
 	for (const reference of references) {
@@ -222,21 +203,23 @@ function problemsFor(references: readonly PageReference[], servedPathExists: Ser
 }
 
 export function pageProblems(page: string, servedPathExists: ServedPathExists): readonly string[] {
-	const { references, problems } = pageReferences(page)
-	return [...problems, ...problemsFor(references, servedPathExists)]
-}
-
-function stylesheetReferences(stylesheet: string): readonly PageReference[] {
 	const references: PageReference[] = []
-	for (const match of stylesheet.matchAll(CSS_URL)) {
-		references.push({ subject: 'a url(...) reference in the stylesheet', reference: match[1] ?? match[2] ?? match[3] ?? '' })
+	for (const tag of htmlTags(page)) {
+		for (const attribute of tag.attributes) {
+			if (!REFERENCE_ATTRIBUTES.includes(attribute.name)) continue
+			references.push({ subject: `the <${tag.name}> ${attribute.name} attribute`, reference: attribute.value })
+		}
 	}
-	for (const match of stylesheet.matchAll(CSS_IMPORT)) {
-		references.push({ subject: 'an @import in the stylesheet', reference: match[1] ?? match[2] ?? '' })
-	}
-	return references
+	const importMap = readInlineImportMap(page)
+	return [...importMap.problems, ...problemsFor([...references, ...importMap.references], servedPathExists)]
 }
 
 export function stylesheetProblems(stylesheet: string, servedPathExists: ServedPathExists): readonly string[] {
-	return problemsFor(stylesheetReferences(stylesheet), servedPathExists)
+	const references: PageReference[] = []
+	for (const [form, subject] of CSS_REFERENCE_FORMS) {
+		for (const match of stylesheet.matchAll(form)) {
+			references.push({ subject, reference: match[1] ?? match[2] ?? match[3] ?? '' })
+		}
+	}
+	return problemsFor(references, servedPathExists)
 }

@@ -3,16 +3,10 @@ import { test } from 'node:test'
 import { decodeContenthash, encodeContenthash, IPNS_KIND_REFUSAL, storedContenthashText, UNREADABLE_CONTENT_HASH_TEXT } from '../../src/ens/contenthash.js'
 import type { Hex } from '../../src/ens/addresses.js'
 
-// The official ENS content-hash vectors, transcribed into this file rather than invented here, so a divergence from ENS official tooling fails the suite instead of reaching a name.
-// The sources, then what a failure against each of them means:
-// - `ensdomains/content-hash`, `src/index.test.ts` — MIT, Copyright (c) 2023 ENS Labs Limited — is the authoritative suite, and every value below is one of its literals unless the comment above that value names another source; a failure here is this app disagreeing with the encoder and decoder ENS clients are tested against.
-// - `ensdomains/ensjs`, `packages/ensjs/src/utils/contentHash.test.ts` — MIT, Copyright (c) 2022 ENS Labs Limited — repeats the same values with `0x` prefixes and adds the `0x` and `0xdeadbeef` guard cases; a failure here is disagreeing with the client ENS users write with.
-// - `ensdomains/ensips`, `ensips/7.md` is ENSIP-7 itself — CC0 — and gives the worked IPFS example (`ipfs://QmRAQB…`) and the worked Swarm example; a failure here is disagreeing with the standard the field is defined by.
-// - `ensdomains/ui`, `src/utils/contents.test.js` is the archived ENS manager — BSD 2-Clause, Copyright (c) 2019, Ethereum Name Service — and is credited on the vectors only it carries: the second IPFS CIDv0 with the CIDv1 its decode case expects for those bytes, the second onion address and the `arweave://` spelling beside `ar://`.
-// `docs/RESEARCH.md`, section 18, carries the revision-pinned URL, the licence, the commit and the retrieval date of every source above, because a spec URL belongs in the docs and not in a test.
-// Re-read the source before changing an expected value: this file is the record of what those suites say, and editing it to match the app is the move it exists to prevent.
+// The official ENS content-hash vectors, transcribed from ENS's own suites so a divergence fails here.
+// The sources are `ensdomains/content-hash` at `7d5a4e0d37ed825adcc32b1a0197a55a48c62317` and `ensdomains/ensjs` at `85049b85a9365d699ddd5c8a05badbac9cd1dd2d` (both MIT), with ENSIP-7 at `6627f1f9f2816fbb44f9c39afab8f336a43e1930` (CC0) and `ensdomains/ui` at `28af0d2774a4d28132f3b3f33e714f5f42d84ccf` (BSD-2-Clause).
 
-// The four types this app supports, in the official spellings: the ENSIP-7 IPFS example, the legacy PeerID (RSA B58) and the ED25519 key the suite gives for IPNS, the ENSIP-7 Swarm example, and the deprecated DNSLink value the suite decodes.
+// The four types this app supports, in the official spellings.
 const IPFS_CONTENT_HASH: Hex = '0xe3010170122029f2d17be6139079dc48696d1f582a8530eb9805b561eda517e22a892c7e3f1f'
 const IPFS_CID_V0 = 'QmRAQB6YaCyidP37UdDnjFY5vQuiBrcqdyoW1CuDgwxkD4'
 const IPFS_CID_V1 = 'bafybeibj6lixxzqtsb45ysdjnupvqkufgdvzqbnvmhw2kf7cfkesy7r7d4'
@@ -29,15 +23,15 @@ const DNSLINK_NAME = 'app.uniswap.org'
 // The values only `ensdomains/ui` carries: a second IPFS CIDv0 beside the official one, and a second onion address.
 const UI_IPFS_CID_V0 = 'QmaEBknbGT4bTQiQoe2VNgBJbRfygQGktnaW5TbuKixjYL'
 const UI_IPFS_CONTENT_HASH: Hex = '0xe30101701220b0a44811601eee636e078819dd955f530ded320d7c8b7e498be00958103dc269'
-// The CIDv1 `ensdomains/ui` expects `decodeContenthash` to answer for those bytes, which it writes beside the trailing comment `same hash but in cid v1 base32`: it is transcribed from there, and the decode assertion below is what holds this app's decoder to it.
+// The CIDv1 `ensdomains/ui` expects `decodeContenthash` to answer for those bytes.
 const UI_IPFS_CID_V1 = 'bafybeifqurebcya65zrw4b4idhozkx2tbxwtedl4rn7etc7abfmbapocne'
 const UI_ONION_TEXT = '3g2upl4pq6kufc4m'
 const UI_ONION_CONTENT_HASH: Hex = '0xbc0333673275706c347071366b756663346d'
 
-// The suite's own refusal case for the ipns namespace: a bare base58 multihash whose digest is only the DNSLink name's text, which the official encoder throws for because a key is a public key.
+// The suite's own refusal case for the ipns namespace: a bare base58 multihash whose digest is only the DNSLink name's text.
 const IPNS_NOT_A_KEY_TEXT = '12uA8M8Ku8mHUumxHcu7uee'
 
-// The official values for namespaces this app does not carry, kept here on purpose: refusing them is a deliberate divergence, and a test that names them is what keeps it visible rather than an unknown.
+// The official values for namespaces this app does not carry, kept here on purpose.
 const UNSUPPORTED_CONTENT_HASHES: readonly Hex[] = [
 	// Onion, and the second onion address only `ensdomains/ui` carries.
 	'0xbc037a716b746c776934666563766f367269',
@@ -110,8 +104,7 @@ test('the official ED25519 key encodes to its bytes from the peer ID and from th
 	assert.equal(decoded(IPNS_ED25519_CONTENT_HASH), `ipns://${IPNS_ED25519_CID_V1}`)
 })
 
-// The legacy PeerID (RSA B58) is the vector that pins the key codec for ipns: upstream's case is `encode("ipns", ipfs_CIDv0)` under the comment `RSA ones lookes like regular multihashes`, so the text is `IPFS_CID_V0` read in a second codec — the same sha2-256 digest the ipfs namespace stores as dag-pb content, stored here under the libp2p-key codec `e501 0172`.
-// Upstream carries no second legacy-RSA string, so this one text is both the IPFS file CID and the RSA peer ID.
+// The legacy PeerID (RSA B58) is the vector that pins the key codec for ipns.
 test('the legacy PeerID (RSA B58) encodes under the ipns namespace with the libp2p-key codec', () => {
 	assert.equal(encoded(`ipns://${IPFS_CID_V0}`), IPNS_RSA_CONTENT_HASH)
 	assert.equal(IPNS_RSA_CONTENT_HASH.slice(0, 10), '0xe5010172')
@@ -120,7 +113,7 @@ test('the legacy PeerID (RSA B58) encodes under the ipns namespace with the libp
 	assert.equal(encoded(decoded(IPNS_RSA_CONTENT_HASH)), IPNS_RSA_CONTENT_HASH)
 })
 
-// The official encoders refuse this value because a key is a public key, and the digest it carries is the DNSLink name's text: this app keeps the value out of the key form and leaves the name itself as the way to enter it.
+// The official encoders refuse this value because a key is a public key.
 test('a bare multihash whose digest is not a public key is refused as an ipns key', () => {
 	const result = encodeContenthash(`ipns://${IPNS_NOT_A_KEY_TEXT}`)
 	assert.equal(result.ok, false)
@@ -133,7 +126,7 @@ test('a domain name is entered with its scheme and is refused bare', () => {
 	assert.equal(encoded(`ipns://${DNSLINK_NAME}`), DNSLINK_CONTENT_HASH)
 })
 
-// The official DNSLink output is the bare domain name and this app shows the same value as the URI it takes back, so the row's text re-decodes to the bytes it was read from.
+// The official DNSLink output is the bare domain name and this app shows the same value as the URI it takes back.
 test('the official DNSLink value decodes to its domain name and encodes back to its bytes', () => {
 	assert.equal(decoded(DNSLINK_CONTENT_HASH), `ipns://${DNSLINK_NAME}`)
 	assert.equal(storedContenthashText(DNSLINK_CONTENT_HASH), `ipns://${DNSLINK_NAME}`)
@@ -158,7 +151,7 @@ test('every official supported value round-trips through the text form the row s
 	}
 })
 
-// The namespaces this app does not carry are refused in the one sentence the row has for a value it cannot read, and their URIs are refused on the way in.
+// The namespaces this app does not carry are refused in the one sentence the row has for a value it cannot read.
 test('the official values for namespaces this app does not carry are refused', () => {
 	for (const value of UNSUPPORTED_CONTENT_HASHES) {
 		const result = decodeContenthash(value)

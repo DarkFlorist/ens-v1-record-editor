@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { baseRegistrar, encodeCall, encodeCallWithoutArguments, ethRenewerV1, registry, resolverAddrCoin, resolverRecordRead, resolverSetAddr, resolverSetAddrCoin, resolverWrite, usdc } from '../../src/eth/abi.js'
+import { baseRegistrar, encodeCall, encodeCallWithoutArguments, ethRenewerV1, registry, resolverAddrCoin, publicResolver, resolverSetAddr, resolverSetAddrCoin, usdc } from '../../src/eth/abi.js'
 import { hexToBytes } from '../../src/eth/hex.js'
 import { ETH_RENEWER_V1, USDC, ZERO_ADDRESS } from '../../src/ens/addresses.js'
 import type { Address, Hex } from '../../src/ens/addresses.js'
@@ -9,7 +9,7 @@ import { readEthBalance, readEthStatus, readRecords, readResolver, readRound, re
 import { ethRecordStore } from '../../src/ens/record-store.js'
 import type { BlockHeader, ChainClient, ReadCallRequest } from '../../src/chain/chain-client.js'
 
-// A panel records a `blockNumber` beside numbers that were read in several calls, so the round is what makes that block the truth: every read in it — including the native balance, which has no block argument of its own — is pinned to the block the round resolved.
+// A panel records a `blockNumber` beside numbers that were read in several calls.
 
 const WALLET: Address = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'
 const OWNER: Address = '0xd8da6bf26964af9d7eed9e03e53415d37aa96045'
@@ -48,16 +48,15 @@ function selectorOf(data: Hex): string {
 	return data.slice(0, 10)
 }
 
-// The write setters the record form can send, one per setter class and in the order the curated fields name them: the ETH address overload, another coin's, a text key, and the content hash.
+// The write setters the record form can send, one per setter class and in the order the curated fields name them.
 const SETTER_SELECTORS: readonly string[] = [
 	selectorOf(encodeCall(resolverSetAddr.setAddr, { node: NODE_BYTES, address: ZERO_ADDRESS })),
 	selectorOf(encodeCall(resolverSetAddrCoin.setAddr, { node: NODE_BYTES, coinType: 0n, addressBytes: new Uint8Array() })),
-	selectorOf(encodeCall(resolverWrite.setText, { node: NODE_BYTES, key: 'description', value: '' })),
-	selectorOf(encodeCall(resolverWrite.setContenthash, { node: NODE_BYTES, hash: new Uint8Array() })),
+	selectorOf(encodeCall(publicResolver.setText, { node: NODE_BYTES, key: 'description', value: '' })),
+	selectorOf(encodeCall(publicResolver.setContenthash, { node: NODE_BYTES, hash: new Uint8Array() })),
 ]
 
 // A chain that advances one block every time it is asked for the latest one, which is what a read that is not pinned to a round would follow.
-// An unscripted call throws, so a stray read fails the test.
 function advancingClient(): { client: ChainClient; log: Logged[]; balanceBlocks: bigint[] } {
 	const log: Logged[] = []
 	const balanceBlocks: bigint[] = []
@@ -72,14 +71,14 @@ function advancingClient(): { client: ChainClient; log: Logged[]; balanceBlocks:
 		[selectorOf(encodeCall(ethRenewerV1.isRenewable, 'vitalik')), uintAnswer(1n)],
 		[selectorOf(encodeCall(ethRenewerV1.getRemainingGracePeriod, 'vitalik')), uintAnswer(0n)],
 		[selectorOf(encodeCall(ethRenewerV1.getRenewPrice, { label: 'vitalik', duration: ONE_YEAR, paymentToken: USDC })), uintAnswer(8_000_021n)],
-		[selectorOf(encodeCall(resolverRecordRead.addr, NODE_BYTES)), addressAnswer(ZERO_ADDRESS)],
+		[selectorOf(encodeCall(publicResolver.addr, NODE_BYTES)), addressAnswer(ZERO_ADDRESS)],
 		[selectorOf(encodeCall(resolverAddrCoin.addr, { node: NODE_BYTES, coinType: 0n })), emptyDynamic()],
-		[selectorOf(encodeCall(resolverRecordRead.text, { node: NODE_BYTES, key: 'description' })), emptyDynamic()],
-		[selectorOf(encodeCall(resolverRecordRead.contenthash, NODE_BYTES)), emptyDynamic()],
-		[selectorOf(encodeCall(resolverWrite.setText, { node: NODE_BYTES, key: 'description', value: '' })), '0x'],
+		[selectorOf(encodeCall(publicResolver.text, { node: NODE_BYTES, key: 'description' })), emptyDynamic()],
+		[selectorOf(encodeCall(publicResolver.contenthash, NODE_BYTES)), emptyDynamic()],
+		[selectorOf(encodeCall(publicResolver.setText, { node: NODE_BYTES, key: 'description', value: '' })), '0x'],
 		[selectorOf(encodeCall(resolverSetAddr.setAddr, { node: NODE_BYTES, address: ZERO_ADDRESS })), '0x'],
 		[selectorOf(encodeCall(resolverSetAddrCoin.setAddr, { node: NODE_BYTES, coinType: 0n, addressBytes: new Uint8Array() })), '0x'],
-		[selectorOf(encodeCall(resolverWrite.setContenthash, { node: NODE_BYTES, hash: new Uint8Array() })), '0x'],
+		[selectorOf(encodeCall(publicResolver.setContenthash, { node: NODE_BYTES, hash: new Uint8Array() })), '0x'],
 	])
 	const client: ChainClient = {
 		readLatestBlock: async (): Promise<BlockHeader> => {

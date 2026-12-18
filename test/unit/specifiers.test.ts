@@ -5,8 +5,7 @@ import { test } from 'node:test'
 import { servedTreeEntries } from '../../scripts/served-tree.mjs'
 import { BUILD_REMINDER, requireBuiltDist } from './built-dist.js'
 
-// A quoted string anywhere else is a message rather than a specifier, so this scan reads only the position the syntax fixes: the `from` of an import or re-export, a side-effect import, and a dynamic import.
-// tsc copies comments into `dist/src/` as well, so a comment there that names a relative import without `.js` fails this test exactly as a real import would.
+// A quoted string anywhere else is a message rather than a specifier.
 const IMPORT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)(['"])([^'"]+)\1/g
 
 type BuiltModule = { readonly path: string; readonly source: string }
@@ -49,8 +48,7 @@ test('every relative import specifier in the built output ends with .js', () => 
 	assert.ok(relativeSpecifiers > 0, 'expected the built output to import sibling modules')
 })
 
-// A `node:` builtin is a specifier the typecheck config admits, because it carries `types: ["node"]`, and tsc copies it into the served tree, where the browser resolves nothing and the module naming it never loads.
-// `verifyImportMap` skips `node:` specifiers rather than reporting them, so nothing else refuses one.
+// A `node:` builtin is a specifier the typecheck config admits.
 test('no built module imports a node: builtin', () => {
 	const problems: string[] = []
 	for (const module of builtModules()) {

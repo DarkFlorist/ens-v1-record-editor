@@ -8,7 +8,7 @@ import { repoRoot } from './repo-root.js'
 const ROOT = repoRoot(import.meta.url)
 const SOURCE_DIRECTORY = 'src'
 
-// The sinks the style guide bans, one pattern each; the page's policy refuses no inline script, so this scan is what keeps a string the page assembles out of its execution (docs/STYLE.md, section 12).
+// The sinks this repository bans, one pattern each; the page's policy refuses no inline script.
 const BANNED_SINKS = [
 	{ sink: 'innerHTML', pattern: /\binnerHTML\b/ },
 	{ sink: 'outerHTML', pattern: /\bouterHTML\b/ },
@@ -20,10 +20,10 @@ const BANNED_SINKS = [
 	{ sink: 'a script element from document.createElement', pattern: /\bdocument\s*\.\s*createElement\s*\(\s*['"`]script['"`]\s*\)/i },
 ] as const
 
-// The element is inert until something fills it, and the string arrives with that assignment, so the fill is matched against the name the element was built into rather than every `.text`, `.textContent` and `.src` assignment in `src/`.
+// The element is inert until something fills it, and the string arrives with that assignment.
 const SCRIPT_ELEMENT = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]*)?=\s*document\s*\.\s*createElement\s*\(\s*['"`]script['"`]\s*\)/i
 
-// An assignment to the element's own text or source, on an identifier matched whole so `const text = value.trim()` is not one of these, and `==` is not an assignment.
+// An assignment to the element's own text or source, on an identifier matched whole so `const text = value.trim()` is not one of these.
 function fillsScriptElement(identifier: string, line: string): boolean {
 	return new RegExp(`\\b${identifier.replaceAll('$', '\\$')}\\s*\\.\\s*(?:textContent|text|src)\\s*=(?!=)`).test(line)
 }
@@ -52,8 +52,8 @@ function sinkUses(): readonly string[] {
 	return uses
 }
 
-// The scan is a floor rather than a proof: a multi-line `createElement` or `setAttribute`, a computed member access, and a script element that reaches the page through `importNode` and is filled there rather than built with `createElement` are false negatives it cannot see (docs/STYLE.md, section 12).
+// The scan is a floor rather than a proof: a multi-line `createElement` or `setAttribute`, a computed member access.
 test('src/ uses none of the sinks that turn a string into markup, code, or an executable script element', () => {
 	const uses = sinkUses()
-	assert.deepEqual(uses, [], `${uses.join('; ')}, and script-src carries 'unsafe-inline', which makes an inline script executable: build the DOM with text nodes and hyperapp's text(), and pass a function to setTimeout or setInterval (docs/STYLE.md, section 12 bans the same sinks)`)
+	assert.deepEqual(uses, [], `${uses.join('; ')}, and script-src carries 'unsafe-inline', which makes an inline script executable: build the DOM with text nodes and hyperapp's text(), and pass a function to setTimeout or setInterval (this repository bans the same sinks)`)
 })

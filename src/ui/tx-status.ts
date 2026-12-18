@@ -1,7 +1,7 @@
 import { h, text } from 'hyperapp'
 import type { VNode } from 'hyperapp'
-import { describeReceiptTimeout, isSendProgressing, namedSentSteps, RECORDS_REREAD_LABEL, retainedSubject, SEND_SLOT_HELD_REMEDY } from '../app/state.js'
-import type { NamedSentSteps, RetainedSend, RetainedSubject, SendSlotHold, SentSteps, SettledTxStatus, State, TxAwaiting, TxState, TxSupersedeCause } from '../app/state.js'
+import { describeReceiptTimeout, isSendProgressing, namedSentSteps, RECORDS_REREAD_LABEL, SEND_SLOT_HELD_REMEDY } from '../app/state.js'
+import type { NamedSentSteps, RetainedSend, RetainedSubject, SentSteps, SettledTxStatus, State, TxAwaiting, TxState, TxSupersedeCause } from '../app/state.js'
 import type { Hex } from '../ens/addresses.js'
 import type { TxStepRole } from '../tx/build.js'
 import { errorText } from './format.js'
@@ -60,98 +60,18 @@ function txReplacedEarlierText(step: string): string {
 const TX_REPLACED = txReplacedStepText(STEP_PHRASE.other)
 const TX_REPLACED_UNRECORDED_BEFORE = 'an earlier transaction of this flow'
 
-// The R names a sentence about a tab may use: the strip in `ui/tabs.ts` types the pair it renders against this union and writes the strings once, in `TABS` there, so no copy here can name a tab the page does not show and no tab is spelled two ways.
+// The R names a sentence about a tab may use: the strip in `ui/tabs.ts` types the pair it renders against this union and writes the strings once, in `SPECS` there, so no copy here can name a tab the page does not show and no tab is spelled two ways.
 export type TabLabel = 'Renew' | 'Reverse' | 'Records'
 
-// The one wording for a tab whose controls are disabled because a flow holds the page-wide send slot.
-// The sentence names the tab that holds it, because that tab is the only place the flow's own status is rendered: without the name, a reader on another tab sees dead controls and nowhere to read what the transaction is.
-// The owning tab renders it too, in the one case its panel is replaced by a wallet gate, and there naming that tab would send the reader to the tab they are already on: that copy says where the flow's own sentences are instead, which is the same pair `otherFlowOutcome` keeps.
-// The hold picks the sentence, because the two holds are two different facts and only one of them has a finish to promise: a `progressing` flow is one the page is still waiting on, while a `stuck` one is a flow the page has stopped driving, whose controls stay disabled and whose own panel names the same reload this sentence does.
-// The owning tab's clause stands before that reload, because the one action a stopped hold leaves the reader is the last thing the sentence says (docs/STYLE.md, section 10.4), and it names the transaction rather than pointing at it with a pronoun.
-// The hold is narrowed to the two that hold the slot, because a tab with nothing in flight carries no sentence at all and the strip's two regions are that nothing-to-say: the one caller asks this only while a flow holds the slot (`ui/tabs.ts`), so `free` is a state this function cannot be handed rather than a case that answers `null`.
-export function otherFlowHoldingSlotText(tab: TabLabel, isOwnTab: boolean, hold: Exclude<SendSlotHold, 'free'>): string {
-	const where = isOwnTab ? '' : ` in the ${tab} tab`
-	const ownTabClause = isOwnTab ? ` That transaction's ${hold === 'progressing' ? 'progress' : 'status'} belongs on this tab, behind the wallet notice above.` : ''
-	if (hold === 'progressing') return `Another transaction from this page is still in progress${where}, so these controls are disabled until it finishes.${ownTabClause}`
-	return `This page has stopped waiting on another transaction${where}, so these controls stay disabled.${ownTabClause} ${TX_RELOAD_REMEDY}`
-}
-
-type OtherFlowOutcome = {
-	readonly role: 'alert' | 'status'
-	readonly text: string
-}
-
-type SettledTx = Extract<TxState, { readonly status: SettledTxStatus }>
-
-type FlowOutcomeFragment = {
-	// The fragment for a flow that stopped before it handed a transaction to the wallet, so it claims nothing about one.
-	readonly unsent: string
-	// The fragment for a flow that already sent at least one transaction.
-	readonly sent: string
-}
-
-// One row per settlement, and both places a settlement is reported read it: the notice another tab shows, which has to stay true of a flow that stopped before it sent anything, and the retained-send block, which only ever holds a flow that sent something. A new settlement status is therefore one row, and neither sentence can be written without the other.
-// Each fragment carries its own auxiliary, because both sentences are built by appending one: "the record save was sent without a confirmed receipt" reads, and "the record save sent without" does not.
-const FLOW_OUTCOME_FRAGMENT: Record<SettledTxStatus, FlowOutcomeFragment> = {
-	confirmed: { unsent: 'was confirmed on chain', sent: 'was confirmed on chain' },
-	reverted: { unsent: 'was mined and reverted', sent: 'was mined and reverted' },
-	rejected: { unsent: 'was cancelled in your wallet', sent: 'was cancelled in your wallet after sending' },
-	unconfirmed: { unsent: 'was sent without a confirmed receipt', sent: `was sent without a confirmed receipt within ${describeReceiptTimeout()}` },
-	replaced: { unsent: 'was replaced by another transaction from your account', sent: 'was replaced by another transaction from your account after sending' },
-	superseded: { unsent: 'stopped when your wallet moved', sent: 'stopped when your wallet moved after sending' },
-	failed: { unsent: 'failed', sent: 'failed after sending' },
-}
-
-// Which of a row's two sentences applies is asked here and nowhere else: a flow that sent nothing and one that already sent a transaction are the same settlement and not the same fact.
-function flowOutcomeFragment(status: SettledTxStatus, hasSent: boolean): string {
-	const fragment = FLOW_OUTCOME_FRAGMENT[status]
-	return hasSent ? fragment.sent : fragment.unsent
-}
-
-// `failed` is two facts in one status — the executor's own failures and a cancellation the wallet reported — and the second reads as the cancellation it is.
-function settledFlowStatus(tx: SettledTx): SettledTxStatus {
-	return tx.status === 'failed' && tx.error.kind === 'rejected' ? 'rejected' : tx.status
-}
-
-// Whether a settlement is an error, decided once: the tab that renders the flow's own sentence asks this, and so does the notice a reader on another tab is shown, so one status cannot read as an alert in one place and as a neutral notice in the other.
-// A settlement whose sentence says a transaction may have moved the chain is an error; a confirmation, a supersede, and a cancellation that sent nothing are not, and the cancellation is the one fact in that group the owning panel draws as a warning rather than as a neutral notice.
-function settledOutcomeIsError(tx: SettledTx): boolean {
-	switch (tx.status) {
-		case 'confirmed':
-		case 'superseded':
-			return false
-		case 'reverted':
-		case 'unconfirmed':
-		case 'replaced':
-			return true
-		case 'rejected':
-			return tx.hashes.length > 0
-		case 'failed':
-			return tx.error.kind !== 'rejected' || tx.hashes.length > 0
-	}
-}
-
-// Where the flow's own sentences can be read, which is the subject of the notice's second sentence: the owning tab's panel is standing, every panel is behind a wallet gate, or the reader is on the owning tab whose panel that gate has replaced.
-export type OutcomeNoticePlace = 'other-tab' | 'gated-tabs' | 'own-tab'
-
-// Every panel answers its wallet gate before it renders any status, so a settlement reached while the wallet cannot be reached is in no panel at all, and a reader sent to the tab that owns it would find the gate standing there: that sentence names the tab that will report it and names what has to be true first, without pointing at where the gate is drawn, because a disconnected wallet's bar carries only the connect button while the gate sentence itself is inside the panel.
-// The owning tab's own copy names neither, because a reader there needs to know what stands in the way rather than being told to open the tab they are on.
-const OUTCOME_NOTICE_WHERE: Record<OutcomeNoticePlace, (tab: TabLabel) => string> = {
-	'other-tab': (tab) => `Open the ${tab} tab to read what it reported.`,
-	'gated-tabs': (tab) => `The ${tab} tab reports it once your wallet can be used, because no tab shows anything of its own until it can.`,
-	'own-tab': () => 'What it reported belongs on this tab, behind the wallet notice above.',
-}
-
-// The same notice once that flow has settled, because the tab that owns it is still off screen: the reader is told which tab ended in what, and where the flow's own sentences are.
-// The sentence names the press rather than the flow, because the two `.eth` presses share one flow tag and a reader on another tab otherwise cannot tell which of the two transactions landed.
-// A `.eth` flow that handed nothing to the wallet records no step, so that settlement names the transaction rather than guessing between the approval and the renewal it never sent.
-export function otherFlowOutcome(tx: SettledTx, tab: TabLabel, place: OutcomeNoticePlace): OtherFlowOutcome {
-	const subject = tx.flow === 'eth' && tx.sentSteps.length === 0 ? 'the transaction' : RETAINED_SUBJECT_TEXT[retainedSubject(tx)]
-	const settled = `${sentenceOpening(subject)} in the ${tab} tab ${flowOutcomeFragment(settledFlowStatus(tx), tx.hashes.length > 0)}.`
-	return {
-		role: settledOutcomeIsError(tx) ? 'alert' : 'status',
-		text: `${settled} ${OUTCOME_NOTICE_WHERE[place](tab)}`,
-	}
+// One row per settlement the retained block can report: it only ever holds a flow that sent something, so each fragment states what happened to a transaction that reached the wallet.
+const RETAINED_OUTCOME_FRAGMENT: Record<SettledTxStatus, string> = {
+	confirmed: 'was confirmed on chain',
+	reverted: 'was mined and reverted',
+	rejected: 'was cancelled in your wallet after sending',
+	unconfirmed: `was sent without a confirmed receipt within ${describeReceiptTimeout()}`,
+	replaced: 'was replaced by another transaction from your account after sending',
+	superseded: 'stopped when your wallet moved after sending',
+	failed: 'failed after sending',
 }
 
 // One sentence per transaction a retained send can be, keyed by the subject the store recorded rather than by the flow: the two `.eth` presses share a flow tag, so a row per flow would name an approval as the renewal it pays for.
@@ -163,23 +83,18 @@ const RETAINED_SUBJECT_TEXT: Record<RetainedSubject, string> = {
 	'primary-write': 'the primary name write',
 }
 
-// Every row above is a noun phrase beginning with `the`, which reads mid-sentence in the retained block and opens the notice's sentence, so each opener raises its first letter.
-function sentenceOpening(phrase: string): string {
-	return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}`
-}
-
 // The same phrase continuing a sentence, for a label the page writes as an imperative of its own: the Records tails lower that label rather than spell the control a second way.
 function sentenceContinuing(phrase: string): string {
 	return `${phrase.charAt(0).toLowerCase()}${phrase.slice(1)}`
 }
 
-// The retained block only ever holds a flow that sent something, so it takes the row's `sent` sentence, and it names the transaction where the notice names the tab.
+// The retained block only ever holds a flow that sent something, so its sentence states what happened to that transaction.
 // A panel asks for the transactions it reports, so which panel a send is shown in and which transaction it is named as are the same list, and no call site can name one transaction with another's words.
 export function viewRetainedSend(state: State, subjects: readonly RetainedSubject[]): VNode<State> | null {
 	const retained: RetainedSend | null = state.lastSettled
 	if (retained === null || !subjects.includes(retained.subject)) return null
 	return h<State>('div', { class: 'tx__result', role: 'status' }, [
-		h<State>('p', { class: 'notice' }, text(`Earlier on this page, ${RETAINED_SUBJECT_TEXT[retained.subject]} ${flowOutcomeFragment(retained.status, true)}. What it sent stays listed here:`)),
+		h<State>('p', { class: 'notice' }, text(`Earlier on this page, ${RETAINED_SUBJECT_TEXT[retained.subject]} ${RETAINED_OUTCOME_FRAGMENT[retained.status]}. What it sent stays listed here:`)),
 		...retained.hashes.map((hash) => viewHash(hash)),
 	])
 }
@@ -195,16 +110,13 @@ export function txSentTail(whatToCheck: string, whatToRead: string | null = null
 const RECORDS_REREAD_CLAUSE = sentenceContinuing(RECORDS_REREAD_LABEL)
 
 export const TX_RECORDS_SENT_TAIL_PLURAL = txSentTail('the transactions below', RECORDS_REREAD_CLAUSE)
-// The one class with no hash below it to check: the wallet took a transaction and reported nothing back, so the reader is sent to the wallet the transaction reached rather than to a list this page cannot show.
-export const TX_RECORDS_UNREPORTED_TAIL = txSentTail('your wallet for it', RECORDS_REREAD_CLAUSE)
 
+// What one flow's own report says about a settlement: the wait a press starts and the cancellation that sent nothing are the same words in every panel, so `viewTxStatus` reads `TX_PENDING` and `TX_NOTHING_SENT` below rather than each panel restating them.
 export type TxStatusText = {
-	readonly pending: string
 	readonly confirmed: (sentCount: number) => string
 	readonly revertedLead: (sentCount: number) => string
 	readonly revertedTail: (sentCount: number) => string
 	readonly unconfirmed: string
-	readonly nothingSent: string
 	// The sentence a `send-unreported` failure renders when the flow has no hash to show: `TX_SEND_UNREPORTED` unless the panel knows which step the wallet took, which is the one case where it can also say what that step may have left behind.
 	readonly unreported: string
 	readonly somethingSent: (sentCount: number) => string
@@ -219,7 +131,7 @@ export function viewTxStatus(tx: TxState, copy: TxStatusText): VNode<State> | nu
 		case 'idle':
 			return null
 		case 'pending':
-			return h<State>('p', { class: 'status', 'aria-live': 'polite', 'aria-busy': 'true' }, text(copy.pending))
+			return h<State>('p', { class: 'status', 'aria-live': 'polite', 'aria-busy': 'true' }, text(TX_PENDING))
 		case 'unanswered': {
 			// Which of the slice's two facts this render states is the store's answer rather than a second reading of the step record here: a hold that can still progress is a wallet that answered after the last wait ended, whose flow waits for that transaction's receipt, while a stuck one is a prompt still open, whose transaction may still be sent or may never be.
 			const progressing = isSendProgressing(tx)
@@ -301,10 +213,11 @@ function earlierStepPhrase(recorded: SentSteps | null, index: number): string {
 }
 
 // A cancellation the wallet reported is the operation not doing what the reader asked, which is the one thing the sheet's danger colour says: the sentence takes that frame and the full width of its panel, because it is the whole report of a flow that moved nothing and the reader has to see it is a warning rather than a line of prose.
-// The mark carries no name of its own, so the paragraph's accessible text stays the sentence; the role is not changed here, because a cancellation is not an error (docs/STYLE.md, section 7).
-function viewSettledOutcome(tx: SettledTx, copy: TxStatusText): VNode<State> {
-	if (!settledOutcomeIsError(tx)) {
-		return h<State>('p', { class: 'notice notice--warning' }, [h<State>('span', { class: 'notice__mark', 'aria-hidden': 'true' }, text('⚠️')), text(copy.nothingSent)])
+// A cancellation that arrives after the flow sent something is not that report: it keeps error style and `role="alert"`, because that panel is stating a transaction may already be in flight, so the hashes the flow carries are what decide the two renderings.
+// The mark carries no name of its own, so the paragraph's accessible text stays the sentence; the role is not changed here, because a cancellation is not an error.
+function viewSettledOutcome(tx: Extract<TxState, { readonly status: SettledTxStatus }>, copy: TxStatusText): VNode<State> {
+	if (tx.hashes.length === 0) {
+		return h<State>('p', { class: 'notice notice--warning' }, [h<State>('span', { class: 'notice__mark', 'aria-hidden': 'true' }, text('⚠️')), text(TX_NOTHING_SENT)])
 	}
 	return h<State>('div', { class: 'tx__result' }, [
 		h<State>('p', { class: 'error', role: 'alert' }, text(copy.somethingSent(tx.hashes.length))),
@@ -342,7 +255,7 @@ function supersedeText(cause: TxSupersedeCause, hasSent: boolean): string {
 }
 
 // The one action a held flow leaves is the reload, and the read that shows whether the transaction landed is frozen by the same slot, so the wait is a sentence of its own and the reload, the one thing the reader can do, comes last.
-// The wait names the hold rather than a send in progress, because this flow is one the page has stopped waiting on: the strip beside the panel states that same hold, and a panel claiming a send was progressing would contradict it.
+// The wait names the hold rather than a send in progress, because this flow is one the page has stopped waiting on: the read press's own sentence states that same wait, and a panel claiming a send was progressing would contradict it.
 function stoppedFlowText(cause: TxSupersedeCause, awaiting: TxAwaiting): string {
 	switch (awaiting) {
 		case 'transaction':

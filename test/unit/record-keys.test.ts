@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { COIN_ETH, COIN_SOL } from '../../src/ens/coins.js'
+import { COIN_ETH } from '../../src/ens/coins.js'
 import { createRecordEntries, curatedRecordFields, parseRecordFieldKey, recordFieldKey, recordFieldLabel, recordFieldPhrase } from '../../src/ens/records.js'
 import type { RecordField } from '../../src/ens/records.js'
+
+// Solana's coin type, written here as a literal so a curated coin moving to another number fails in this file.
+const SOL_COIN_TYPE = 501n
 
 // A field key travels in a DOM input's name and comes back as the field the diff writes.
 
@@ -24,10 +27,10 @@ test('a key that names no field is rejected rather than guessed at', () => {
 	}
 })
 
-// A text row is labelled with its bare key because the group heading above it says these are text records; a sentence about the record has no heading to lean on, so its phrase names the kind too.
+// A text row is labelled with its bare key because the group heading above it says these are text records.
 test('a row label names the coin or the bare key it edits, and its phrase names the kind of record', () => {
 	const eth: RecordField = { kind: 'address', coinType: COIN_ETH }
-	const sol: RecordField = { kind: 'address', coinType: COIN_SOL }
+	const sol: RecordField = { kind: 'address', coinType: SOL_COIN_TYPE }
 	const unknown: RecordField = { kind: 'address', coinType: 1234n }
 	const twitter: RecordField = { kind: 'text', key: 'com.twitter' }
 	const contenthash: RecordField = { kind: 'contenthash' }

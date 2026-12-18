@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Dispatchable } from 'hyperapp'
 import { createActions } from '../../src/app/actions.js'
-import { addressStepStore, clearedRenewalRead, createInitialState, createTxEpochProbe, doneStepRefusalText, entrySubmit, filledNameEntry, isEveryTabUnread, freshStepRefusal, inactiveGweiPrimaryText, PRIMARY_FORWARD_NEEDED, PRIMARY_READ_IN_PROGRESS, PRIMARY_STEPS, primaryEntryNotReadText, primaryReadFailedText, primaryStepDecision, recordsDraftBlocksSave, renewalDecision, renewalStepDecision, RESOLVER_SETTING_NOT_OFFERED, runningPrimaryWrite, runningRenewalStep, retainedSendOf, sendSlotHold, showsTabArea, shownConnectedName } from '../../src/app/state.js'
-import type { NameEntryState, PrimaryStepDecision, RenewalDecision, State, TxState } from '../../src/app/state.js'
+import { addressStepStore, clearedRenewalRead, createInitialState, createTxEpochProbe, doneStepRefusalText, entrySubmit, freshStepRefusal, inactiveGweiPrimaryText, PRIMARY_FORWARD_NEEDED, PRIMARY_READ_IN_PROGRESS, PRIMARY_STEPS, primaryEntryNotReadText, primaryReadFailedText, primaryStepDecision, recordsDraftBlocksSave, renewalDecision, renewalStepDecision, RESOLVER_SETTING_NOT_OFFERED, runningPrimaryWrite, runningRenewalStep, retainedSendOf, sendSlotHold, showsTabArea, shownConnectedName } from '../../src/app/state.js'
+import type { PrimaryStepDecision, RenewalDecision, State, TxState } from '../../src/app/state.js'
 import { CHAIN_ID, ETH_RENEWER_V1, GWEI_NAME_NFT, REGISTRY, USDC } from '../../src/ens/addresses.js'
 import type { Address, Hex } from '../../src/ens/addresses.js'
 import { RpcTransportError } from '../../src/chain/chain-client.js'
 import type { ChainClient, ReadCallRequest } from '../../src/chain/chain-client.js'
 import type { EthNameStatus, GweiNameStatus, PrimaryName, PrimaryTarget } from '../../src/ens/reads.js'
 import { namehash, reverseNodeFor } from '../../src/ens/names.js'
-import { encodeCall, gweiNameNft, gweiReverse, registry, resolverRecordRead, reverseResolver, usdc } from '../../src/eth/abi.js'
+import { encodeCall, nameNft, registry, publicResolver, reverseResolver, usdc } from '../../src/eth/abi.js'
 import { ethRecordStore, gweiRecordStore } from '../../src/ens/record-store.js'
 import { hexToBytes } from '../../src/eth/hex.js'
 import { ETH_ADDRESS_RECORD_PHRASE } from '../../src/ens/records.js'
@@ -132,12 +132,12 @@ function gweiLoadedState(overrides: { readonly balanceWei?: bigint; readonly inf
 	}
 }
 
-// The write answer a target carries: the store the permission was asked about travels with the answer, so a case that changes where the first step writes changes one field.
+// The write answer a target carries: the store the permission was asked about travels with the answer.
 function gweiTarget(overrides: Partial<Extract<PrimaryTarget, { readonly system: 'gwei' }>> = {}): PrimaryTarget {
 	return { system: 'gwei', name: 'alice.gwei', tokenId: 99n, state: { status: 'active' }, permission: { permission: 'writable', store: gweiRecordStore(namehash('alice.gwei')) }, forward: WALLET, ...overrides }
 }
 
-// A target whose first step is already done unless a case says otherwise, so a case about the reverse record reads as one: the forward answer is the fact both steps are derived from.
+// A target whose first step is already done unless a case says otherwise.
 function ethTarget(overrides: Partial<Extract<PrimaryTarget, { readonly system: 'eth' }>> = {}): PrimaryTarget {
 	return { system: 'eth', name: 'alice.eth', isMigrated: false, permission: { permission: 'writable', store: ethRecordStore(namehash('alice.eth'), RESOLVER) }, forward: WALLET, ...overrides }
 }
@@ -148,13 +148,13 @@ const REFUSED = { permission: 'no-permission', store: ethRecordStore(namehash('a
 // `NameNFT` refuses an account that does not hold the token, and the holder it names is the account the reader would have to connect.
 const HELD_ELSEWHERE = { permission: 'no-permission', store: gweiRecordStore(namehash('alice.gwei')), reason: 'not-owner', owner: OWNER } as const
 
-// A loaded read whose target was answered for the name the shared entry holds, which is the only state the panel reaches once an edit invalidates a read: the entry is named by the target unless a case sets it otherwise.
+// A loaded read whose target was answered for the name the shared entry holds.
 function primaryLoadedState(overrides: { readonly gwei?: PrimaryName; readonly eth?: PrimaryName; readonly target?: PrimaryTarget | null } = {}): State {
 	const state = connectedState()
 	const target = overrides.target ?? null
 	return {
 		...state,
-		nameEntry: { draft: target === null ? state.nameEntry.draft : target.name, error: null, filled: null, submitted: null },
+		nameEntry: { draft: target === null ? state.nameEntry.draft : target.name, error: null, submitted: null },
 		primary: {
 			...state.primary,
 			read: {
@@ -223,7 +223,7 @@ async function runEffect(result: Dispatchable<State>): Promise<readonly { readon
 	return reports
 }
 
-// The focus effects a dispatchable carries, which are the ones with no payload: every read the same starter chains rides with its own payload, and the store has one effect that names no data.
+// The focus effects a dispatchable carries, which are the ones with no payload.
 function focusEffects(result: Dispatchable<State>): readonly unknown[] {
 	assert.ok(Array.isArray(result), 'a move that starts a lookup returns [state, ...effects]')
 	return result.slice(1).filter((effect: unknown) => Array.isArray(effect) && effect[1] === undefined).map((effect: unknown) => (Array.isArray(effect) ? effect[0] : undefined))
@@ -266,17 +266,17 @@ test('a wallet answer for the current epoch connects a mainnet account', () => {
 	assert.deepEqual(next.wallet, { status: 'connected', epoch: 3, account: WALLET, chainId: CHAIN_ID })
 })
 
-// The entry is not a read: a reader can type the name they came for before their wallet is connected, and the connect is what makes it readable. A first connect therefore keeps the box, while a move away from an account that already read something clears it with the reads it was typed against.
+// The entry is not a read: a reader can type the name they came for before their wallet is connected, and the connect is what makes it readable.
 test('the name typed before a first connect survives it, and an account switch clears it', () => {
 	const state = createInitialState({ injected: { status: 'available', provider: fakeProvider() } })
-	const typed: State = { ...state, nameEntry: { draft: 'alice.gwei', error: null, filled: null, submitted: null } }
+	const typed: State = { ...state, nameEntry: { draft: 'alice.gwei', error: null, submitted: null } }
 	const connecting: State = { ...typed, wallet: { status: 'connecting', epoch: 1 } }
 
 	const connected = nextState(actions.walletLoaded(connecting, { epoch: 1, accounts: [WALLET], chainId: CHAIN_ID }))
 	assert.deepEqual(connected.wallet, { status: 'connected', epoch: 1, account: WALLET, chainId: CHAIN_ID })
-	assert.deepEqual(connected.nameEntry, { draft: 'alice.gwei', error: null, filled: null, submitted: null })
+	assert.deepEqual(connected.nameEntry, { draft: 'alice.gwei', error: null, submitted: null })
 
-	assert.deepEqual(nextState(actions.accountsChanged(connected, [OTHER_WALLET])).nameEntry, { draft: '', error: null, filled: null, submitted: null })
+	assert.deepEqual(nextState(actions.accountsChanged(connected, [OTHER_WALLET])).nameEntry, { draft: '', error: null, submitted: null })
 })
 
 test('a wallet answer from another chain lands in wrong-network with the chain id kept', () => {
@@ -357,7 +357,7 @@ test('disconnect after connecting keeps the next connect on a new epoch', () => 
 })
 
 test('the button and the disconnect action are refused only where they say they are', () => {
-	// Both entry points land in the same transition, but each keeps its own precondition: the button has nothing to disconnect from a disconnected wallet, and the provider event only checks for a provider.
+	// Both entry points land in the same transition, but each keeps its own precondition.
 	const disconnected = nextState(actions.disconnect(connectedState(4)))
 	assert.equal(actions.disconnect(disconnected), disconnected)
 	assert.deepEqual(nextState(actions.walletDisconnected(disconnected)).wallet, { status: 'disconnected', epoch: 6 })
@@ -368,7 +368,7 @@ test('the button and the disconnect action are refused only where they say they 
 })
 
 test('a .eth name in the entry starts a read of that name at the period in the form', () => {
-	const state: State = { ...connectedState(), nameEntry: { draft: 'vitalik.eth', error: null, filled: null, submitted: null } }
+	const state: State = { ...connectedState(), nameEntry: { draft: 'vitalik.eth', error: null, submitted: null } }
 	const result = actions.nameSubmitted(state)
 	const next = startedState(result)
 	assert.equal(next.renewal.subject?.name, 'vitalik.eth')
@@ -381,9 +381,9 @@ test('a .eth name in the entry starts a read of that name at the period in the f
 	assert.equal(props['epoch'], 1)
 })
 
-// The name decides the system, not the tab it was typed above: a `.gwei` name read through the one entry starts the same read with its own system on the payload.
+// The name decides the system, not the tab it was typed above.
 test('a .gwei name in the same entry starts a read of that name in its own system', () => {
-	const state: State = { ...connectedState(), nameEntry: { draft: 'ens.gwei', error: null, filled: null, submitted: null } }
+	const state: State = { ...connectedState(), nameEntry: { draft: 'ens.gwei', error: null, submitted: null } }
 	const result = actions.nameSubmitted(state)
 	const next = startedState(result)
 	assert.equal(next.renewal.subject?.name, 'ens.gwei')
@@ -417,7 +417,7 @@ test('a read answer for the current epoch installs the figures its system answer
 	assert.deepEqual(failed.renewal.read, { status: 'failed', error: { kind: 'transport', message: 'the node did not answer' } })
 })
 
-// A read the node refuses is the panel's own failure channel, not a price: the runner reports the failure under the same action the store puts on screen, and no figures are installed.
+// A read the node refuses is the panel's own failure channel, not a price.
 test('a read the node refuses is reported to the panel error channel', async () => {
 	const readActions = createActions({
 		focusTab: () => undefined,
@@ -427,7 +427,7 @@ test('a read the node refuses is reported to the panel error channel', async () 
 			throw new Error('a failed read never reaches the transaction executor')
 		},
 	})
-	const state: State = { ...connectedState(), nameEntry: { draft: 'vitalik.eth', error: null, filled: null, submitted: null } }
+	const state: State = { ...connectedState(), nameEntry: { draft: 'vitalik.eth', error: null, submitted: null } }
 	const reports = await runEffect(readActions.nameSubmitted(state))
 	assert.equal(reports.length, 1, 'the read reports exactly one answer')
 	const report = reports[0]
@@ -468,7 +468,7 @@ test('a period of three years re-reads the name on a new epoch and keeps the cou
 	assert.equal(effectProps(result)['years'], 3)
 })
 
-// A pending send owns the money block: the form refuses every edit that would build a different renewal from the one in flight, so the price on screen always belongs to that transaction.
+// A pending send owns the money block: the form refuses every edit that would build a different renewal from the one in flight.
 test('a period cannot change while a send holds the send slot', () => {
 	const sending = startedState(actions.renewalRenewSubmitted(ethLoadedState()))
 	assert.deepEqual(sending.tx, { status: 'pending', epoch: 1, flow: 'eth', sentSteps: [] })
@@ -514,9 +514,7 @@ test('the .eth decision is the one answer behind the list, the price block, and 
 	assert.equal(renewalDecision(unread), null)
 })
 
-// The list's two controls read one answer each, and both answers come from the read: the approval is done exactly when the standing allowance covers the quote, and the renewal waits until it does.
-// A refusal the decision makes disables both, so a name or a period the renewal cannot be sent for leaves no pressable step behind it.
-// The decision is handed in rather than worked out per step, because the panel builds it once per render for the price block and the list.
+// The list's two controls read one answer each, and both answers come from the read.
 test('each step of the list is decided from the read the panel is showing', () => {
 	const waiting = renewalDecision(ethLoadedState({ allowanceUnits: 0n }))
 	assert.deepEqual(renewalStepDecision(waiting, 'approve'), { status: 'ready' })
@@ -542,13 +540,12 @@ test('each step of the list is decided from the read the panel is showing', () =
 	assert.equal(renewalStepDecision(short, 'approve').status, 'refused')
 	assert.equal(renewalStepDecision(short, 'renew').status, 'refused')
 
-	// A decision the panel never holds is still answered, because the function is total: the list renders no item unless its read is loaded, so this arm is the defensive one and states the refusal alone.
+	// A decision the panel never holds is still answered, because the function is total.
 	const unread: State = { ...connectedState(), renewal: { ...connectedState().renewal, read: { status: 'idle' } } }
 	assert.deepEqual(renewalStepDecision(renewalDecision(unread), 'renew'), { status: 'refused' })
 })
 
-// A standing allowance larger than the quote is the one state a reader meets a press they did not ask for — an approval that rewrites a grant already big enough — so the price block prints the grant, and the approval stays pressable because it is the transaction that cuts the grant down to the quote.
-// The balance and the total cannot stand in for it: the same two figures are on screen beside a grant of nothing at all.
+// A standing allowance larger than the quote is the one state a reader meets a press they did not ask for.
 test('a standing allowance larger than the quote is printed beside the price it will be cut down to', () => {
 	const state = ethLoadedState({ allowanceUnits: 100_000_000n })
 	const tree = viewRenewal(state, actions)
@@ -567,8 +564,7 @@ test('a standing allowance larger than the quote is printed beside the price it 
 	)
 })
 
-// A step control is painted by the stylesheet and never by the render: both controls of the list carry the inline step class and neither carries a `style` attribute, which the page's own policy refuses.
-// What that class paints them with is read off the rendered controls in `test/browser/layout.spec.ts`, where a more specific rule or a reordered cascade is visible; a case reading the sheet's text cannot see either.
+// A step control is painted by the stylesheet and never by the render.
 test('both renewal step controls carry the inline step class and no style attribute', () => {
 	const tree = viewRenewal(ethLoadedState({ allowanceUnits: 0n }), actions)
 	const controls = elementTree(tree).filter((element) => element.tag === 'button')
@@ -591,21 +587,21 @@ test('the approval starts one flow and hands the runner the price on screen', ()
 	assert.equal(props['quotedUnits'], QUOTE_UNITS)
 	assert.equal(props['wallet'], WALLET)
 
-	// The two states that are not this press: an allowance that already covers the quote has nothing to approve, and a `.gwei` renewal has no approval at all.
+	// The two states that are not this press: an allowance that already covers the quote has nothing to approve.
 	const approved = ethLoadedState({ allowanceUnits: QUOTE_UNITS })
 	assert.equal(actions.renewalApproveSubmitted(approved), approved)
 	const gwei = gweiLoadedState()
 	assert.equal(actions.renewalApproveSubmitted(gwei), gwei)
 })
 
-// Neither press has an answer to act on before a read has loaded, and the gate that refuses them is the same per-step answer the list renders: a slice with no decision sends nothing and records no refusal, because nothing was refused.
+// Neither press has an answer to act on before a read has loaded.
 test('a press with no priced read sends nothing and records no refusal', () => {
 	const unread: State = { ...connectedState(), renewal: { ...connectedState().renewal, read: { status: 'failed', error: { kind: 'timeout', message: 'the wallet did not answer the read' } } } }
 	assert.equal(actions.renewalApproveSubmitted(unread), unread)
 	assert.equal(actions.renewalRenewSubmitted(unread), unread)
 })
 
-// The renewal's own press sends the renewal alone: a read whose allowance is still short leaves the renewal unstarted, because nothing may spend an allowance that is not standing yet.
+// The renewal's own press sends the renewal alone: a read whose allowance is still short leaves the renewal unstarted.
 test('the renewal is not started while the read shows the approval still outstanding', () => {
 	const waiting = ethLoadedState({ allowanceUnits: 0n })
 	assert.equal(actions.renewalRenewSubmitted(waiting), waiting)
@@ -615,13 +611,13 @@ test('the renewal is not started while the read shows the approval still outstan
 	assert.equal(next.renewal.lastChange, 'renew')
 })
 
-// The figures on screen are the loaded name's, and the shared entry does not move that read: an entry holding another name is refused in either system, so a click cannot renew the name the entry no longer shows.
+// The figures on screen are the loaded name's, and the shared entry does not move that read.
 test('a name entry that names another name refuses the renewal of the name already read', () => {
 	const sentence = 'The name in the name box has not been read, so there is no renewal for it. Press Read above the tabs.'
 	const expected = { kind: 'input', field: 'name', message: sentence }
 
 	const eth = ethLoadedState()
-	const typedEth: State = { ...eth, nameEntry: { draft: 'bob.eth', error: null, filled: null, submitted: null } }
+	const typedEth: State = { ...eth, nameEntry: { draft: 'bob.eth', error: null, submitted: null } }
 	const ethDecision = renewalDecision(typedEth)
 	assert.equal(ethDecision?.status, 'refused')
 	assert.deepEqual(ethDecision?.status === 'refused' ? ethDecision.error : null, expected)
@@ -630,7 +626,7 @@ test('a name entry that names another name refuses the renewal of the name alrea
 	assert.deepEqual(refusedEth.renewal.draftError, expected)
 
 	const gwei = gweiLoadedState()
-	const typedGwei: State = { ...gwei, nameEntry: { draft: 'other.gwei', error: null, filled: null, submitted: null } }
+	const typedGwei: State = { ...gwei, nameEntry: { draft: 'other.gwei', error: null, submitted: null } }
 	const gweiDecision = renewalDecision(typedGwei)
 	assert.equal(gweiDecision?.status, 'refused')
 	assert.deepEqual(gweiDecision?.status === 'refused' ? gweiDecision.error : null, expected)
@@ -640,7 +636,7 @@ test('a name entry that names another name refuses the renewal of the name alrea
 
 	// The empty field a read leaves behind is the normal path, and the loaded name's own spelling is not a change: both renew the name on screen.
 	assert.deepEqual(startedState(actions.renewalRenewSubmitted(eth)).tx, { status: 'pending', epoch: 1, flow: 'eth', sentSteps: [] })
-	const spelled: State = { ...gwei, nameEntry: { draft: ' ENS.gwei ', error: null, filled: null, submitted: null } }
+	const spelled: State = { ...gwei, nameEntry: { draft: ' ENS.gwei ', error: null, submitted: null } }
 	assert.equal(startedState(actions.renewalRenewSubmitted(spelled)).tx.status, 'pending')
 
 	// The refused panel keeps the name's one step on screen, so the reader sees which renewal the refusal withholds.
@@ -649,7 +645,7 @@ test('a name entry that names another name refuses the renewal of the name alrea
 	assert.ok(renderedText(tree).includes(sentence))
 })
 
-// The period is the other half of the same draft: a years field the validator refused leaves `years` and `durationSeconds` on the last period it accepted, so the renewal is refused rather than signed for a period the field no longer shows.
+// The period is the other half of the same draft: a years field the validator refused leaves `years` and `durationSeconds` on the last period it.
 test('a period the years validator refused refuses the renewal of the last accepted period', () => {
 	const sentence = 'The period in the field is not one this app renews for.'
 	const expected = { kind: 'input', field: 'duration', message: sentence }
@@ -672,7 +668,7 @@ test('a period the years validator refused refuses the renewal of the last accep
 	assert.equal(refusedGwei.tx.status, 'idle')
 	assert.deepEqual(refusedGwei.renewal.draftError, expected)
 
-	// An emptied number field holds no period either, and the refusal rests on the figure in the field rather than on the draft error beside it: a read of another name clears that error and leaves the figure behind.
+	// An emptied number field holds no period either, and the refusal rests on the figure in the field rather than on the draft error beside it.
 	const cleared: State = { ...gwei, renewal: { ...gwei.renewal, yearsDraft: '' } }
 	assert.equal(cleared.renewal.draftError, null)
 	assert.equal(renewalDecision(cleared)?.status, 'refused')
@@ -699,7 +695,7 @@ test('a balance below the price is refused before anything is sent', () => {
 	})
 })
 
-// The new expiry is an outcome, and a refused renewal produces none: the expiry the name holds is the state sentence's, and the second date is withheld until the decision accepts.
+// The new expiry is an outcome, and a refused renewal produces none.
 test('a refused .eth price block states no new expiry and the accepted one does', () => {
 	const refused = renderedText(viewRenewal(ethLoadedState({ balanceUnits: QUOTE_UNITS - 1n }), actions))
 	assert.ok(refused.includes('Active: expires '))
@@ -737,7 +733,7 @@ test('a name with no price never reaches the plan', () => {
 	assert.equal(next.renewal.draftError?.kind, 'input')
 })
 
-// An abort from the send path carries the USDC snapshot it read, so the balance beside the refusal is the one the refusal is about, and it leaves the quoted price alone: the price is what the user is being asked about, and the app never replaces it with a figure of its own.
+// An abort from the send path carries the USDC snapshot it read.
 test('an aborted .eth renewal keeps the balance it read beside the same quoted price', () => {
 	const state = ethLoadedState()
 	const next = actions.renewalAborted(state, {
@@ -778,7 +774,7 @@ test('a cancelled renewal returns to a neutral state with the form intact', () =
 	assert.equal(next.renewal.yearsDraft, '1')
 })
 
-// The panel's button state and the send path read one decision, so a name the contract would refuse cannot leave a pressable `Renew` beside the sentence saying it cannot be renewed.
+// The panel's button state and the send path read one decision.
 test('a released .gwei name is refused by the one decision the button and the send path share', () => {
 	const state = gweiLoadedState({ info: { state: { status: 'expired-past-grace' } } })
 	const decision = renewalDecision(state)
@@ -825,7 +821,7 @@ test('a .gwei renewal the balance cannot cover is refused before anything is sen
 	})
 })
 
-// A total exists only for a renewal the decision accepts, in either system: a refusal still names the fee and the balance it is about, and never the amount this app will not send.
+// A total exists only for a renewal the decision accepts, in either system.
 test('a refused .gwei price block states the fee and the balance and no total', () => {
 	const refusedBase = gweiLoadedState({ balanceWei: GWEI_FEE_WEI * 3n - 1n })
 	const refused: State = { ...refusedBase, renewal: { ...refusedBase.renewal, years: 3, durationSeconds: SECONDS_PER_RENEWAL_YEAR * 3n, yearsDraft: '3' } }
@@ -897,15 +893,15 @@ function occurrencesOf(haystack: string, needle: string): number {
 	return haystack.split(needle).length - 1
 }
 
-// The `.gwei` status and balance reads the send path makes again, answering the calldata that path asks for: an unscripted read fails the case instead of passing quietly.
+// The `.gwei` status and balance reads the send path makes again, answering the calldata that path asks for.
 function gweiSendClient(facts: { readonly expiry: bigint; readonly balanceWei: bigint; readonly owner: Address; readonly feeWei: bigint }): ChainClient {
 	const word = (value: bigint): Hex => `0x${value.toString(16).padStart(64, '0')}`
 	return {
 		readLatestBlock: async () => ({ blockNumber: BLOCK_NUMBER, timestampSeconds: NOW }),
 		readCall: async (request: ReadCallRequest) => {
-			if (request.data === encodeCall(gweiNameNft.expiresAt, GWEI_NAME_TOKEN_ID)) return word(facts.expiry)
-			if (request.data === encodeCall(gweiNameNft.getFee, 3n)) return word(facts.feeWei)
-			if (request.data === encodeCall(gweiNameNft.ownerOf, GWEI_NAME_TOKEN_ID)) return `0x${facts.owner.slice(2).padStart(64, '0')}`
+			if (request.data === encodeCall(nameNft.expiresAt, GWEI_NAME_TOKEN_ID)) return word(facts.expiry)
+			if (request.data === encodeCall(nameNft.getFee, 3n)) return word(facts.feeWei)
+			if (request.data === encodeCall(nameNft.ownerOf, GWEI_NAME_TOKEN_ID)) return `0x${facts.owner.slice(2).padStart(64, '0')}`
 			throw new Error(`the .gwei renewal send path asked for a read this case did not script: ${request.data}`)
 		},
 		readBalance: async () => facts.balanceWei,
@@ -921,7 +917,7 @@ function abortPayload(report: { readonly action: unknown; readonly payload: unkn
 	return payload as Readonly<Record<string, unknown>>
 }
 
-// The refusal that stops a send is the decision the panel priced the name with, asked again with the fresh answer: this case is a name the panel read as active, one block past its grace period.
+// The refusal that stops a send is the decision the panel priced the name with, asked again with the fresh answer.
 test('a .gwei name whose state moved since the read is refused by the same decision the panel asked', async () => {
 	const lapsed = createActions({
 		focusTab: () => undefined,
@@ -942,7 +938,7 @@ test('a .gwei name whose state moved since the read is refused by the same decis
 	assert.ok('freshAnswer' in payload && payload['freshAnswer'] !== null, 'the abort carries the answer it read')
 })
 
-// The fee and the balance are the same decision's business: the fresh balance below the fee refuses with the plan's own sentence, not with a second copy of the rule.
+// The fee and the balance are the same decision's business.
 test('a .gwei balance the fresh read no longer covers is refused by the same decision the panel asked', async () => {
 	const broke = createActions({
 		focusTab: () => undefined,
@@ -964,8 +960,7 @@ test('a .gwei balance the fresh read no longer covers is refused by the same dec
 	})
 })
 
-// The `.eth` send path reads the wallet's USDC snapshot and nothing else: the price it plans with is the quote the panel printed, so no read of the chain can replace the figure the user confirmed.
-// The client below throws on any call that is not `balanceOf` or `allowance`, so a price read here fails this case instead of passing quietly.
+// The `.eth` send path reads the wallet's USDC snapshot and nothing else.
 function ethSendClient(facts: { readonly balanceUnits: bigint; readonly allowanceUnits: bigint }): ChainClient {
 	const word = (value: bigint): Hex => `0x${value.toString(16).padStart(64, '0')}`
 	return {
@@ -982,7 +977,7 @@ function ethSendClient(facts: { readonly balanceUnits: bigint; readonly allowanc
 	}
 }
 
-// The plan a send path builds is read off what that path actually sent: the executor's ports here record each transaction with the calldata it carried, and every receipt lands as a mined success, so a case sees the steps the wallet would have been asked to sign.
+// The plan a send path builds is read off what that path actually sent.
 type SentRequest = {
 	readonly to: Address
 	readonly data: Hex
@@ -993,7 +988,7 @@ function sentHash(index: number): Hex {
 	return `0x${index.toString(16).padStart(64, '0')}`
 }
 
-// The wallet takes the transaction and answers with something that is not a hash, which is the one send failure whose step no report records: only the plan the runner sent can name it.
+// The wallet takes the transaction and answers with something that is not a hash.
 function unhashedSendPorts(): TxExecutorPorts {
 	return {
 		call: async () => '0x',
@@ -1048,7 +1043,7 @@ test('a .eth renewal the wallet can no longer fund is refused from the snapshot 
 	assert.deepEqual(Reflect.get(fresh, 'usdc'), { balanceUnits: QUOTE_UNITS - 1n, allowanceUnits: 0n })
 })
 
-// The renewal's own press sends the renewal alone, whatever allowance the chain answers when the flow reads for itself: a plan that granted one would put two transactions behind a press the reader made for one.
+// The renewal's own press sends the renewal alone, whatever allowance the chain answers when the flow reads for itself.
 test('the .eth renewal send path sends the renewal and never an approval', async () => {
 	for (const freshAllowanceUnits of [0n, QUOTE_UNITS - 1n, QUOTE_UNITS, QUOTE_UNITS + 1n]) {
 		const sent: SentRequest[] = []
@@ -1067,7 +1062,7 @@ test('the .eth renewal send path sends the renewal and never an approval', async
 	}
 })
 
-// The approval's runner reads the standing allowance for itself, because that is what it caps the grant to: a standing grant either side of the quote is still approved down to exactly the quoted figure.
+// The approval's runner reads the standing allowance for itself.
 test('the approval send path approves the quoted amount from the allowance it reads', async () => {
 	for (const freshAllowanceUnits of [0n, QUOTE_UNITS - 1n, QUOTE_UNITS + 1n]) {
 		const sent: SentRequest[] = []
@@ -1088,7 +1083,7 @@ test('the approval send path approves the quoted amount from the allowance it re
 	}
 })
 
-// An allowance that already covers the quote when the flow reads for itself is nothing to approve: the runner sends nothing, and the snapshot it installs is what enables the renewal in the step's place.
+// An allowance that already covers the quote when the flow reads for itself is nothing to approve.
 test('an approval the fresh read no longer needs sends nothing and reports why', async () => {
 	const sent: SentRequest[] = []
 	const sending = createActions({
@@ -1106,7 +1101,7 @@ test('an approval the fresh read no longer needs sends nothing and reports why',
 	assert.deepEqual(sent, [])
 })
 
-// The record keeps no hash for a send the wallet answered with nothing, so each runner reads the step from the plan it sent and the settlement carries it: the approval's copy names the allowance, and the renewal's names no approval at all.
+// The record keeps no hash for a send the wallet answered with nothing.
 test('each .eth runner names the step a hash-less send took', async () => {
 	const approval = createActions({
 		focusTab: () => undefined,
@@ -1139,7 +1134,7 @@ test('each .eth runner names the step a hash-less send took', async () => {
 	assert.equal(Reflect.get(renewalPayload, 'unreportedStep'), 'other')
 })
 
-// The fee a `.gwei` batch carries is the one the panel printed, whatever the send path reads for itself: the decision below is priced at `GWEI_FEE_WEI` per year and the client answers `getFee` with double it, so a path that priced the batch from its own read sends the wrong total, and the three-year case cannot even be paid from the fresh figure.
+// The fee a `.gwei` batch carries is the one the panel printed, whatever the send path reads for itself.
 test('the .gwei send path carries the fee the panel printed, not the one its own read answers', async () => {
 	const freshFeeWei = GWEI_FEE_WEI * 2n
 	for (const years of [1, 3]) {
@@ -1164,7 +1159,7 @@ test('the .gwei send path carries the fee the panel printed, not the one its own
 	}
 })
 
-// A new flow replaces the live transaction slice, and it must not take the previous flow's mined hashes with it: what reached the wallet cannot be unsent, so the page keeps saying what it was.
+// A new flow replaces the live transaction slice, and it must not take the previous flow's mined hashes with it.
 test('starting a new flow keeps the hashes the settled flow sent', () => {
 	const settled: State = { ...ethLoadedState(), tx: { status: 'confirmed', epoch: 1, flow: 'eth', hashes: ['0xaa'], sentSteps: ['other'] } }
 	const started = startedState(actions.renewalRenewSubmitted(settled))
@@ -1172,7 +1167,7 @@ test('starting a new flow keeps the hashes the settled flow sent', () => {
 	assert.deepEqual(started.lastSettled, { subject: 'eth-renewal', status: 'confirmed', hashes: ['0xaa'] })
 })
 
-// An `.eth` renewal is two presses under one flow tag, so the retained record names the press its hashes belong to: an approval that confirmed is the approval's hash, and the renewal it pays for has not been sent.
+// An `.eth` renewal is two presses under one flow tag, so the retained record names the press its hashes belong to.
 test('a retained send names the press its hashes belong to, not the flow', () => {
 	const approval: State = { ...ethLoadedState(), tx: { status: 'confirmed', epoch: 1, flow: 'eth', hashes: ['0xaa'], sentSteps: ['approval'] } }
 	const renewal: State = { ...ethLoadedState(), tx: { status: 'confirmed', epoch: 1, flow: 'eth', hashes: ['0xbb'], sentSteps: ['other'] } }
@@ -1203,12 +1198,11 @@ test('a second renewal is refused while one is pending, whichever system it is f
 	assert.equal(actions.renewalRenewSubmitted(gweiState), gweiState)
 })
 
-// The epoch rule across a wallet change: the store stops a pending flow when the wallet moves, and the epoch it records is the value the executor asks about, so the flow cannot send another step.
-// The slot stays taken until that flow reports what it mined.
+// The epoch rule across a wallet change: the store stops a pending flow when the wallet moves.
 test('a wallet switch supersedes a pending renewal, keeps its slot and moves its epoch', () => {
 	const state: State = { ...ethLoadedState(), tx: { status: 'pending', epoch: 2, flow: 'eth', sentSteps: [] } }
 	const next = nextState(actions.accountsChanged(state, [OTHER_WALLET]))
-	// The flow had handed the wallet nothing, so the stopped slice claims nothing about a transaction: `unknown` is the honest answer, and the panel renders it as one.
+	// The flow had handed the wallet nothing, so the stopped slice claims nothing about a transaction.
 	assert.deepEqual(next.tx, { status: 'stopping', epoch: 3, flow: 'eth', cause: 'wallet', stoppedEpoch: 2, awaiting: 'unknown', sentSteps: [] })
 	assert.equal(next.wallet.status === 'connected' ? next.wallet.account : null, OTHER_WALLET)
 	assert.deepEqual(next.renewal.read, { status: 'idle' })
@@ -1266,7 +1260,7 @@ test('an abort from a stopped flow releases the send slot instead of blocking it
 	assert.equal(actions.renewalAborted(stopping, { epoch: 1, flow: 'eth', readEpoch: stopping.renewal.epoch, error: { kind: 'rejected' }, freshAnswer: null }), stopping)
 })
 
-// A flow stopped after the wallet reported the approval's hash settles as superseded with one hash and the record that names it as the approval: without that record the panel would say nothing about the allowance the one approval of this flow may have left behind.
+// A flow stopped after the wallet reported the approval's hash settles as superseded with one hash and the record that names it as the approval.
 test('a superseded renewal keeps the record of the approval it sent', () => {
 	const pending: State = { ...ethLoadedState(), tx: { status: 'pending', epoch: 2, flow: 'eth', sentSteps: [] } }
 	const reported = nextState(actions.txStepSent(pending, { epoch: 2, steps: ['approval'] }))
@@ -1277,7 +1271,7 @@ test('a superseded renewal keeps the record of the approval it sent', () => {
 	assert.deepEqual(settled.tx, { status: 'superseded', epoch: 3, flow: 'eth', cause: 'wallet', hashes: ['0xaa'], sentSteps: ['approval'] })
 })
 
-// A confirmed approval starts the re-read the list is decided from, so the steps a reader finds after the first press are decided by the allowance the chain answers then, never by the press: the running step clears, and the flow's own copy names the approval.
+// A confirmed approval starts the re-read the list is decided from.
 test('a confirmed approval re-reads the name so the list re-decides both steps', () => {
 	const plan = planEthApproval({ quoteUnits: QUOTE_UNITS, allowanceUnits: 0n })
 	assert.ok(plan.ok, 'the fixture approval can be planned')
@@ -1323,7 +1317,7 @@ test('an unanswered signature request holds the send slot until the wallet answe
 	assert.deepEqual(settled.tx, { status: 'confirmed', epoch: 1, flow: 'gwei', hashes: ['0x01'], sentSteps: [] })
 })
 
-// A control's drawn mark is a wait the page can still make progress on, and the renewal slice keeps recording the press through both terminal holds so the retained-send block still names it: what `runningRenewalStep` answers is that record only while the hold is progressing, and it is what the step control's ring is gated on.
+// A control's drawn mark is a wait the page can still make progress on.
 test('the running renewal step is named for a progressing hold and for neither terminal one', () => {
 	const sending = startedState(actions.renewalRenewSubmitted(gweiLoadedState()))
 	assert.equal(sendSlotHold(sending.tx), 'progressing')
@@ -1343,10 +1337,10 @@ test('the running renewal step is named for a progressing hold and for neither t
 	assert.equal(runningRenewalStep(answeredLate), 'renew', 'a late answer whose receipt is outstanding is a wait the page is still running')
 })
 
-// The same question for the Reverse tab's controls, where the slice records the write a press started: the write in flight is named only while the hold is progressing, so the clear and the two step controls draw their rings for a write that can still settle and none for a hold the page has stopped waiting on.
+// The same question for the Reverse tab's controls, where the slice records the write a press started.
 test('the running primary write is named for a progressing hold and for neither terminal one', () => {
 	const base = connectedState()
-	const write = (tx: TxState): State => ({ ...base, primary: { ...base.primary, lastChange: 'clear', running: 'clear' }, tx })
+	const write = (tx: TxState): State => ({ ...base, primary: { ...base.primary, lastChange: 'clear' }, tx })
 
 	assert.equal(runningPrimaryWrite(write({ status: 'pending', epoch: 3, flow: 'primary', sentSteps: [] })), 'clear')
 	assert.equal(runningPrimaryWrite(write({ status: 'unanswered', epoch: 3, flow: 'primary', sentSteps: [], stepsWhenPromptUnanswered: 0 })), null, 'a prompt the wallet never answered is no write the page is signing')
@@ -1362,11 +1356,10 @@ test('a report for a flow that is not waiting on a prompt is dropped, and a wall
 	const stopping: State = { ...idle, tx: { status: 'stopping', epoch: 3, flow: 'eth', cause: 'wallet', stoppedEpoch: 2, awaiting: 'transaction', sentSteps: ['other'] } }
 	assert.equal(actions.txSignatureUnanswered(stopping, { epoch: 3 }), stopping)
 
-	// The report carries the epoch its flow was started with, so one that arrives after the store moved past that flow is dropped like any other settlement instead of holding the slot a second time.
+	// The report carries the epoch its flow was started with.
 	assert.equal(actions.txSignatureUnanswered(stopping, { epoch: 2 }), stopping)
 
 	// A wallet transition while the prompt is open supersedes the flow, because the account the prompt belongs to is no longer the connected one.
-	// The stopped state records that the flow was waiting on a signature rather than on a transaction it had sent, which is the difference the panel's copy depends on.
 	const unanswered: State = { ...ethLoadedState(), tx: { status: 'unanswered', epoch: 2, flow: 'eth', sentSteps: [], stepsWhenPromptUnanswered: 0 } }
 	const moved = nextState(actions.accountsChanged(unanswered, [OTHER_WALLET]))
 	assert.deepEqual(moved.tx, { status: 'stopping', epoch: 3, flow: 'eth', cause: 'wallet', stoppedEpoch: 2, awaiting: 'signature', sentSteps: [] })
@@ -1381,7 +1374,7 @@ test('a later prompt timeout updates the count the panel compares against', () =
 	assert.equal(actions.txSignatureUnanswered(reTimed, { epoch: 2 }), reTimed)
 })
 
-// A replacement is not a receipt that never arrived: the step did not land, and the panel says that instead of borrowing the five-minute wait the unconfirmed copy describes.
+// A replacement is not a receipt that never arrived: the step did not land.
 test('a replaced transaction keeps a status of its own and the name is read again', () => {
 	const pending: State = { ...ethLoadedState(), tx: { status: 'pending', epoch: 2, flow: 'eth', sentSteps: [] } }
 	const next = nextState(actions.renewalSettled(pending, { epoch: 2, flow: 'eth', outcome: { status: 'replaced', hashes: ['0xaa'] }, unreportedStep: null }))
@@ -1434,7 +1427,7 @@ test('a renewal slice with nothing to clear is the same slice, so a repeated eve
 	assert.equal(clearedRenewalRead(idle.renewal, idle.tx), idle.renewal)
 })
 
-// The press record captions the slice it was made for, so the account that left takes it: a settled approval re-read under another account must not be captioned by the press that account made.
+// The press record captions the slice it was made for, so the account that left takes it.
 test('a wallet change drops the press record of a settled renewal', () => {
 	const settled: State = {
 		...ethLoadedState(),
@@ -1446,7 +1439,7 @@ test('a wallet change drops the press record of a settled renewal', () => {
 	assert.deepEqual(next.renewal.read, { status: 'idle' })
 })
 
-// A flow the move superseded still holds the send slot, and the panel that owns it is the only place its report can stand, so the press that names it stays until it settles.
+// A flow the move superseded still holds the send slot, and the panel that owns it is the only place its report can stand.
 test('a wallet change keeps the press record while a renewal flow still holds the slot', () => {
 	const pending: State = {
 		...ethLoadedState(),
@@ -1460,7 +1453,6 @@ test('a wallet change keeps the press record while a renewal flow still holds th
 })
 
 // A form event as the store reads one: a real `Event` whose target carries the fields the handlers narrow structurally.
-// An undispatched `Event` has no target at all, so the own property is what gives the fake the shape they read.
 function inputEvent(value: string): Event {
 	const event = new Event('input')
 	Object.defineProperty(event, 'target', { value: { value } })
@@ -1509,7 +1501,7 @@ test('a name the account does not show yet is a ready reverse step carrying that
 	assert.deepEqual(decision.status === 'ready' ? decision.target : null, gweiTarget())
 })
 
-// The first step's control is decided from the record itself, so its three answers are three states of one control: an unset record and one pointing elsewhere are both steps to take, and only the address the account already has is a satisfied step.
+// The first step's control is decided from the record itself.
 test('the address step is offered while the name points elsewhere or at no address, and is done once it points at the account', () => {
 	assert.equal(primaryStepDecision(primaryLoadedState({ target: ethTarget({ forward: null }) }), 'address', WALLET).status, 'ready')
 	const elsewhere = primaryStepDecision(primaryLoadedState({ target: ethTarget({ forward: OWNER }) }), 'address', WALLET)
@@ -1518,14 +1510,13 @@ test('the address step is offered while the name points elsewhere or at no addre
 	assert.equal(primaryStepDecision(primaryLoadedState({ target: ethTarget() }), 'address', WALLET).status, 'done')
 })
 
-// A settled reverse record and the name's own record are different facts, so the first step is still a step to take while the name points at another account, whatever name the account shows.
+// A settled reverse record and the name's own record are different facts.
 test('the address step is a step to take while the name points at another account, whatever the account shows', () => {
 	const state = primaryLoadedState({ eth: { status: 'set', name: 'alice.eth', system: 'eth' }, target: ethTarget({ forward: OWNER }) })
 	assert.equal(primaryStepDecision(state, 'address', WALLET).status, 'ready')
 })
 
-// The reverse record is gated on the chain's own answer, not on a step the page remembered: a forward record pointing elsewhere and no forward record at all are the same wait.
-// The ordering fact has one mapping to a refusal, and it is the write path's own `freshStepRefusal`; the panel renders the fact beside the disabled control, so a click on a step that is not ready starts nothing and writes no second copy of the sentence into the panel's error channel.
+// The reverse record is gated on the chain's own answer, not on a step the page remembered.
 test('the reverse step waits for the forward record, and a click on it starts nothing', () => {
 	for (const forward of [null, OWNER]) {
 		const state = primaryLoadedState({ target: ethTarget({ forward }) })
@@ -1538,7 +1529,7 @@ test('the reverse step waits for the forward record, and a click on it starts no
 	}
 })
 
-// The page's send slot belongs to one flow, and the panel's error channel is not written for a click that could not send: the slot is asked before the step is judged, so a refusal about the name waits until this tab can act on it.
+// The page's send slot belongs to one flow, and the panel's error channel is not written for a click that could not send.
 test('a primary click while another flow holds the send slot writes no refusal', () => {
 	const state = primaryLoadedState({ target: gweiTarget({ state: { status: 'not-registered' } }) })
 	const busy: State = { ...state, tx: { status: 'pending', epoch: state.tx.epoch + 5, flow: 'records', sentSteps: [] } }
@@ -1550,23 +1541,23 @@ test('a primary click while another flow holds the send slot writes no refusal',
 	}
 })
 
-// A flow the store has already superseded is released when its write stops before sending anything, and the write it started is over: the busy label goes with the slot rather than surviving on the strength of every reader's guard.
+// A flow the store has already superseded is released when its write stops before sending anything.
 test('an aborted write from a superseded flow frees the slot and clears the running write', () => {
 	const base = primaryLoadedState({ target: ethTarget({ forward: null }) })
 	const stopping: State = {
 		...base,
 		tx: { status: 'stopping', epoch: 9, flow: 'primary', cause: 'wallet', stoppedEpoch: 4, awaiting: 'unknown', sentSteps: [] },
-		primary: { ...base.primary, running: 'address' },
+		primary: { ...base.primary, lastChange: 'address' },
 	}
 
 	const aborted = nextState(actions.primaryWriteAborted(stopping, { epoch: 4, error: { kind: 'transport', message: 'the wallet went away' } }))
 
 	assert.equal(aborted.tx.status, 'superseded')
-	assert.equal(aborted.primary.running, null, 'the write the released slot was holding is no longer running')
+	assert.equal(runningPrimaryWrite(aborted), null, 'the write the released slot was holding is no longer running')
 	assert.equal(aborted.primary.error, null, 'a stopped flow reports in its own panel only where it was stopped for a reason of its own')
 })
 
-// A write the Records tab would refuse is refused here too, in this panel's own sentence: the record editor states that your account cannot change the records and names the account that holds the name, while this one names the record the step writes and says the name's resolver does not authorise the account, and neither names a remedy the page does not offer.
+// A write the Records tab would refuse is refused here too, in this panel's own sentence.
 test('a resolver that refuses this account refuses the address step with the fact it turns on', () => {
 	const state = primaryLoadedState({ target: ethTarget({ permission: REFUSED, forward: null }) })
 	const refusal = refusalOf(primaryStepDecision(state, 'address', WALLET))
@@ -1574,41 +1565,41 @@ test('a resolver that refuses this account refuses the address step with the fac
 	assert.equal(primaryStepDecision(state, 'reverse', WALLET).status, 'forward-needed')
 })
 
-// The write permission is a fact about a step that would send, so it cannot turn a step the chain already satisfies into a refusal: a name that resolves forward to this account has nothing to send from the address step, and the reverse record beside it is the one transaction left.
+// The write permission is a fact about a step that would send.
 test('a name that already resolves forward to the account keeps the address step satisfied when the resolver refuses the write', () => {
 	const state = primaryLoadedState({ target: ethTarget({ permission: REFUSED }) })
 	assert.equal(primaryStepDecision(state, 'address', WALLET).status, 'done')
 	assert.equal(primaryStepDecision(state, 'reverse', WALLET).status, 'ready')
 })
 
-// A `.gwei` name another account holds is the same two answers from the other system's refusal: the coin-60 record still points at this account, so the first step is written and the reverse record is the one left.
+// A `.gwei` name another account holds is the same two answers from the other system's refusal.
 test('a .gwei name another account holds keeps the address step satisfied when its record points at the account', () => {
 	const state = primaryLoadedState({ target: gweiTarget({ permission: HELD_ELSEWHERE }) })
 	assert.equal(primaryStepDecision(state, 'address', WALLET).status, 'done')
 	assert.equal(primaryStepDecision(state, 'reverse', WALLET).status, 'ready')
 })
 
-// A `.gwei` name another account holds is refused with the holder the read answered, carried as the account itself so the panel can print it whole: the store cannot format an address, and a sentence it wrote would print the holder a second way.
+// A `.gwei` name another account holds is refused with the holder the read answered, carried as the account itself so the panel can print it whole.
 test('a .gwei name another account holds is refused with the holder the read answered', () => {
 	const state = primaryLoadedState({ target: gweiTarget({ forward: null, permission: HELD_ELSEWHERE }) })
 	const decision = primaryStepDecision(state, 'address', WALLET)
 	assert.deepEqual(decision.status === 'refused' ? decision.error : null, { kind: 'not-owner', name: 'alice.gwei', holder: OWNER })
 })
 
-// A zero-address `ownerOf` answer leaves no account to name, so the refusal carries the gap and the view states it in the same sentence rather than the store wording a second one.
+// A zero-address `ownerOf` answer leaves no account to name.
 test('a .gwei name another account holds with no recorded holder carries the gap', () => {
 	const state = primaryLoadedState({ target: gweiTarget({ forward: null, permission: { ...HELD_ELSEWHERE, owner: null } }) })
 	const decision = primaryStepDecision(state, 'address', WALLET)
 	assert.deepEqual(decision.status === 'refused' ? decision.error : null, { kind: 'not-owner', name: 'alice.gwei', holder: null })
 })
 
-// A name with no resolver is refused with the fact and no remedy, and the sentence says so in its last clause, because this app does not set a resolver: it stops where the app does.
+// A name with no resolver is refused with the fact and no remedy.
 test('a name with no resolver is refused with the fact it has nowhere to keep the record', () => {
 	const state = primaryLoadedState({ target: ethTarget({ permission: { permission: 'no-resolver' }, forward: null }) })
 	assert.equal(refusalOf(primaryStepDecision(state, 'address', WALLET)), `alice.eth has no resolver, so it has nowhere to keep its ${ETH_ADDRESS_RECORD_PHRASE}. ${RESOLVER_SETTING_NOT_OFFERED}`)
 })
 
-// A read that has not answered, one still running and one that failed are three different facts, so the refusal says which one stands in the way; the clear's own clause is the entry's business and none of the three adds it.
+// A read that has not answered, one still running and one that failed are three different facts.
 test('a refusal about the read names the state the read is in', () => {
 	const refusing = (read: State['primary']['read']): string | null => {
 		const state: State = { ...connectedState(), primary: { ...connectedState().primary, read } }
@@ -1624,7 +1615,7 @@ test('a refusal about the read names the state the read is in', () => {
 	}
 })
 
-// The click re-reads the name and plans from that answer, so the store the first step writes through is the resolver the fresh read names: a resolver replaced since the panel read is the one written through, never the snapshot on screen.
+// The click re-reads the name and plans from that answer, so the store the first step writes through is the resolver the fresh read names.
 test('the first step writes through the resolver the fresh read answered', () => {
 	const panelTarget = ethTarget()
 	const freshTarget = ethTarget({ permission: { permission: 'writable', store: ethRecordStore(namehash('alice.eth'), OWNER) } })
@@ -1633,7 +1624,7 @@ test('the first step writes through the resolver the fresh read answered', () =>
 	assert.notDeepEqual(addressStepStore(panelTarget), addressStepStore(freshTarget))
 })
 
-// A forward record that moved to another account since the round is the reverse step's own precondition failing at the click, so it is refused with the order of the two transactions instead of signing a reverse record nothing would confirm.
+// A forward record that moved to another account since the round is the reverse step's own precondition failing at the click.
 test('a forward record that moved since the round refuses the reverse step at the click', () => {
 	const panelTarget = ethTarget()
 	const freshTarget = ethTarget({ forward: OWNER })
@@ -1645,7 +1636,7 @@ test('a forward record that moved since the round refuses the reverse step at th
 	assert.equal(gweiRefusal?.kind === 'input' ? gweiRefusal.message : null, PRIMARY_FORWARD_NEEDED)
 })
 
-// A record that moved to this account since the round is a transaction that would change nothing, so the click refuses it rather than sending a write with no effect.
+// A record that moved to this account since the round is a transaction that would change nothing.
 test('a record that now points at the account refuses the address step at the click', () => {
 	assert.equal(freshStepRefusal(ethTarget({ forward: null }), 'address', WALLET), null)
 	const refusal = freshStepRefusal(ethTarget(), 'address', WALLET)
@@ -1658,7 +1649,7 @@ test('the address step starts the primary flow with the address change', () => {
 	const started = startedState(actions.primaryAddressSubmitted(state))
 	assert.deepEqual(started.tx, { status: 'pending', epoch: state.tx.epoch + 1, flow: 'primary', sentSteps: [] })
 	assert.equal(started.primary.lastChange, 'address')
-	assert.equal(started.primary.running, 'address')
+	assert.equal(runningPrimaryWrite(started), 'address')
 	assert.deepEqual(effectProps(actions.primaryAddressSubmitted(state))['change'], { kind: 'address', target: gweiTarget({ forward: null }) })
 })
 
@@ -1667,20 +1658,20 @@ test('the reverse step starts the flow with the reverse change once the forward 
 	const started = startedState(actions.primarySubmitted(state))
 	assert.deepEqual(started.tx, { status: 'pending', epoch: state.tx.epoch + 1, flow: 'primary', sentSteps: [] })
 	assert.equal(started.primary.lastChange, 'reverse')
-	assert.equal(started.primary.running, 'reverse')
+	assert.equal(runningPrimaryWrite(started), 'reverse')
 })
 
-// The settlement ends the write, so no control may still say it is running, while the sentence the settlement renders keeps naming the write that landed.
+// The settlement ends the write, so no control may still say it is running.
 test('a settled primary write clears the running control and keeps the last change', () => {
 	const state = primaryLoadedState({ target: gweiTarget({ forward: null }) })
 	const started = startedState(actions.primaryAddressSubmitted(state))
 	const settled = nextState(actions.primaryWriteSettled(started, { epoch: started.tx.epoch, outcome: { status: 'confirmed', hashes: ['0xaa'] } }))
 
-	assert.equal(settled.primary.running, null)
+	assert.equal(runningPrimaryWrite(settled), null)
 	assert.equal(settled.primary.lastChange, 'address')
 })
 
-// The write path asks the migration check again immediately before it signs, so the control has to be disabled on the answer the read carried: a target ENSv2 holds is refused here, and the read that answered the account's two names is left as it is.
+// The write path asks the migration check again immediately before it signs.
 test('a .eth target ENSv2 holds is refused with the migration sentence and the panel keeps its names', () => {
 	const state = primaryLoadedState({ eth: { status: 'set', name: 'vitalik.eth', system: 'eth' }, target: ethTarget({ isMigrated: true }) })
 	assert.equal(refusalOf(primaryStepDecision(state, 'address', WALLET)), 'You cannot renew or change alice.eth: it has moved to ENSv2 and is managed there. This app only reads and writes ENSv1 and .gwei names.')
@@ -1692,7 +1683,7 @@ test('a .eth target ENSv2 holds is refused with the migration sentence and the p
 	assert.equal(primaryStepDecision(unchanged, 'reverse', WALLET).status, 'ready')
 })
 
-// The panel disables its button on this same answer, so a refusal that arrives at the click is reported in the panel rather than dropped, exactly as a refused renewal is.
+// The panel disables its button on this same answer, so a refusal that arrives at the click is reported in the panel rather than dropped.
 test('a refused primary decision is reported in the panel, as a refused renewal is', () => {
 	const state = primaryLoadedState({ target: gweiTarget({ state: { status: 'not-registered' } }) })
 	const next = nextState(actions.primarySubmitted(state))
@@ -1707,8 +1698,7 @@ test('a wallet change drops the primary read the previous account answered', () 
 	assert.deepEqual(moved.primary.read, { status: 'idle' })
 })
 
-// The set action follows the target the read answered and the entry's own spelling together, so a loaded read that names something else is a refusal rather than a write for the name the entry no longer holds.
-// An edit moves no epoch, because the Reverse tab's re-read is its own control: the tab keeps the answer it has and refuses the write the target no longer matches.
+// The set action follows the target the read answered and the entry's own spelling together.
 test('a target the entry no longer holds is refused instead of being set, and the tab keeps its read', () => {
 	const state = primaryLoadedState({ target: gweiTarget() })
 	const typed = nextState(actions.nameChanged(state, inputEvent('bob.gwei')))
@@ -1719,7 +1709,7 @@ test('a target the entry no longer holds is refused instead of being set, and th
 	assert.equal(nextState(actions.primaryAddressSubmitted(typed)).tx.status, 'idle')
 })
 
-// The clear writes the account's own `.gwei` primary name rather than the name in the entry, so a draft the tab has not read refuses the set alone: the refusal says which control it is about, and the clear still sends.
+// The clear writes the account's own `.gwei` primary name rather than the name in the entry.
 test('a draft the tab has not read refuses the set and leaves the clear sending', () => {
 	const state = primaryLoadedState({ gwei: { status: 'set', name: 'alice.gwei', system: 'gwei' }, target: gweiTarget() })
 	const typed = nextState(actions.nameChanged(state, inputEvent('bob.gwei')))
@@ -1732,12 +1722,12 @@ test('a draft the tab has not read refuses the set and leaves the clear sending'
 test('the store starts on the Renew tab with an empty name entry', () => {
 	const state = createInitialState({ injected: { status: 'absent' } })
 	assert.equal(state.activeTab, 'renew')
-	assert.deepEqual(state.nameEntry, { draft: '', error: null, filled: null, submitted: null })
+	assert.deepEqual(state.nameEntry, { draft: '', error: null, submitted: null })
 })
 
 // One submit is what fills all three tabs, so the three epochs move together and every round it began is carried in its one dispatchable.
 test('one submit reads the name for all three tabs and leaves the draft as typed', () => {
-	const state: State = { ...connectedState(), nameEntry: { draft: 'Vitalik.ETH', error: null, filled: null, submitted: null } }
+	const state: State = { ...connectedState(), nameEntry: { draft: 'Vitalik.ETH', error: null, submitted: null } }
 	const result = actions.nameSubmitted(state)
 	const next = startedState(result)
 	assert.equal(next.renewal.subject?.name, 'vitalik.eth')
@@ -1759,7 +1749,7 @@ test('one submit reads the name for all three tabs and leaves the draft as typed
 
 // A name the page cannot read is refused beside the box, because no tab's read started and a slice error would claim one did.
 test('a name-level error is reported beside the box and moves no tab', () => {
-	const state: State = { ...connectedState(), nameEntry: { draft: 'vitalik.com', error: null, filled: null, submitted: null } }
+	const state: State = { ...connectedState(), nameEntry: { draft: 'vitalik.com', error: null, submitted: null } }
 	const next = nextState(actions.nameSubmitted(state))
 	assert.deepEqual(next.nameEntry.error, { kind: 'input', field: 'name', message: 'This page reads .gwei and .eth names, so vitalik.com cannot be read here.' })
 	assert.equal(next.renewal.epoch, state.renewal.epoch)
@@ -1772,7 +1762,7 @@ test('a name-level error is reported beside the box and moves no tab', () => {
 	assert.deepEqual(next.records.read, { status: 'idle' })
 	assert.deepEqual(next.primary.read, { status: 'idle' })
 
-	const empty: State = { ...connectedState(), nameEntry: { draft: '  ', error: null, filled: null, submitted: null } }
+	const empty: State = { ...connectedState(), nameEntry: { draft: '  ', error: null, submitted: null } }
 	const refused = nextState(actions.nameSubmitted(empty))
 	assert.deepEqual(refused.nameEntry.error, { kind: 'input', field: 'name', message: 'Type the .gwei or .eth name you want to read.' })
 	assert.equal(refused.renewal.epoch, empty.renewal.epoch)
@@ -1780,7 +1770,7 @@ test('a name-level error is reported beside the box and moves no tab', () => {
 
 // A subname belongs to the Renew tab alone: renewal works on second-level names, while records and a primary name are read for the subname itself.
 test('a subname is refused in the Renew tab while the other two tabs read it', () => {
-	const state: State = { ...connectedState(), nameEntry: { draft: 'sub.vitalik.eth', error: null, filled: null, submitted: null } }
+	const state: State = { ...connectedState(), nameEntry: { draft: 'sub.vitalik.eth', error: null, submitted: null } }
 	const result = actions.nameSubmitted(state)
 	const next = startedState(result)
 	assert.equal(next.nameEntry.error, null)
@@ -1793,10 +1783,10 @@ test('a subname is refused in the Renew tab while the other two tabs read it', (
 	assert.equal(effectCount(result), 2, 'the records and primary reads start and the renewal read does not')
 })
 
-// The Renew tab holds the name its own read answered for, and a subname is refused instead of being written into the slice: the figures on screen stay that name's, and the entry that no longer holds it refuses the renewal rather than offering one for a name the reader has replaced.
+// The Renew tab holds the name its own read answered for, and a subname is refused instead of being written into the slice.
 test('a subname submitted after a successful read offers no renewal of the name already read', () => {
 	const loaded = ethLoadedState()
-	const submitted: State = { ...loaded, nameEntry: { draft: 'sub.vitalik.eth', error: null, filled: null, submitted: null } }
+	const submitted: State = { ...loaded, nameEntry: { draft: 'sub.vitalik.eth', error: null, submitted: null } }
 	const next = startedState(actions.nameSubmitted(submitted))
 
 	assert.equal(next.renewal.subject?.name, 'vitalik.eth')
@@ -1809,9 +1799,9 @@ test('a subname submitted after a successful read offers no renewal of the name 
 	assert.equal(nextState(actions.renewalRenewSubmitted(next)).tx.status, 'idle')
 })
 
-// A tab-level refusal is a submit's answer about the name the box held then, so typing drops it: left standing it would refuse a name no control holds any more, which is what a subname submit leaves behind once the box has moved on.
+// A tab-level refusal is a submit's answer about the name the box held then.
 test('typing a name clears the Renew tab refusal the last submit left', () => {
-	const submitted = nextState(actions.nameSubmitted({ ...connectedState(), nameEntry: { draft: 'sub.vitalik.eth', error: null, filled: null, submitted: null } }))
+	const submitted = nextState(actions.nameSubmitted({ ...connectedState(), nameEntry: { draft: 'sub.vitalik.eth', error: null, submitted: null } }))
 	assert.notEqual(submitted.renewal.draftError, null)
 
 	const typed = nextState(actions.nameChanged(submitted, inputEvent('vitalik.eth')))
@@ -1832,14 +1822,14 @@ test('typing a name clears the Renew tab refusal the last submit left', () => {
 
 test('a submit while a send holds the send slot changes nothing', () => {
 	const sending = startedState(actions.renewalRenewSubmitted(ethLoadedState()))
-	const withDraft: State = { ...sending, nameEntry: { draft: 'alice.gwei', error: null, filled: null, submitted: null } }
+	const withDraft: State = { ...sending, nameEntry: { draft: 'alice.gwei', error: null, submitted: null } }
 	assert.equal(actions.nameSubmitted(withDraft), withDraft)
 })
 
-// Every tab derives the target it displays from this draft, so an edit under a held slot would desynchronise the display from the flow that holds it: the box is frozen exactly as the submit is, and the figures and the silence the reader sees are the ones the in-flight plan was made for.
+// Every tab derives the target it displays from this draft.
 test('an edit while a send holds the send slot changes nothing', () => {
 	const loaded = ethLoadedState()
-	const sending = startedState(actions.renewalRenewSubmitted({ ...loaded, nameEntry: { draft: loaded.renewal.subject?.name ?? '', error: null, filled: null, submitted: null } }))
+	const sending = startedState(actions.renewalRenewSubmitted({ ...loaded, nameEntry: { draft: loaded.renewal.subject?.name ?? '', error: null, submitted: null } }))
 	assert.equal(sending.tx.status, 'pending')
 	assert.equal(actions.nameChanged(sending, inputEvent('bob.eth')), sending)
 	assert.equal(sending.nameEntry.draft, 'vitalik.eth')
@@ -1853,7 +1843,7 @@ test('an edit while a send holds the send slot changes nothing', () => {
 
 test('an edit moves the draft, drops the refusal and bumps no epoch', () => {
 	const state = ethLoadedState()
-	const refused = nextState(actions.nameSubmitted({ ...state, nameEntry: { draft: 'vitalik.com', error: null, filled: null, submitted: null } }))
+	const refused = nextState(actions.nameSubmitted({ ...state, nameEntry: { draft: 'vitalik.com', error: null, submitted: null } }))
 	assert.equal(refused.nameEntry.error?.kind, 'input')
 
 	const typed = nextState(actions.nameChanged(refused, inputEvent('alice.gwei')))
@@ -1865,10 +1855,10 @@ test('an edit moves the draft, drops the refusal and bumps no epoch', () => {
 	assert.deepEqual(typed.renewal.read, state.renewal.read)
 })
 
-// The three reads are independent rounds, so a second submit moves all three epochs: an answer to the round before names a spelling the entry has already replaced.
+// The three reads are independent rounds, so a second submit moves all three epochs.
 test('a second submit moves all three epochs so the first round answers are dropped', () => {
-	const first = startedState(actions.nameSubmitted({ ...connectedState(), nameEntry: { draft: 'vitalik.eth', error: null, filled: null, submitted: null } }))
-	const second = startedState(actions.nameSubmitted({ ...first, nameEntry: { draft: 'alice.eth', error: null, filled: null, submitted: null } }))
+	const first = startedState(actions.nameSubmitted({ ...connectedState(), nameEntry: { draft: 'vitalik.eth', error: null, submitted: null } }))
+	const second = startedState(actions.nameSubmitted({ ...first, nameEntry: { draft: 'alice.eth', error: null, submitted: null } }))
 	assert.equal(second.renewal.epoch, first.renewal.epoch + 1)
 	assert.equal(second.records.epoch, first.records.epoch + 1)
 	assert.equal(second.primary.epoch, first.primary.epoch + 1)
@@ -1885,7 +1875,7 @@ test('a second submit moves all three epochs so the first round answers are drop
 
 test('a submit with no wallet connected stores the name and starts no read', () => {
 	const state = createInitialState({ injected: { status: 'absent' } })
-	const submitted: State = { ...state, nameEntry: { draft: 'alice.gwei', error: null, filled: null, submitted: null } }
+	const submitted: State = { ...state, nameEntry: { draft: 'alice.gwei', error: null, submitted: null } }
 	const result = actions.nameSubmitted(submitted)
 	assert.ok(!Array.isArray(result), 'no read starts without a wallet')
 	const next = nextState(result)
@@ -1898,7 +1888,7 @@ test('a submit with no wallet connected stores the name and starts no read', () 
 	assert.deepEqual(next.records.read, { status: 'idle' })
 })
 
-// Switching tabs is a pointer and nothing else, including beside a flow in flight: every slice and the entry are the objects they were, and the send slot is untouched.
+// Switching tabs is a pointer and nothing else, including beside a flow in flight.
 test('selecting a tab moves the tab and nothing else', () => {
 	const live = startedState(actions.renewalRenewSubmitted(ethLoadedState()))
 	assert.equal(live.tx.status, 'pending')
@@ -1913,13 +1903,13 @@ test('selecting a tab moves the tab and nothing else', () => {
 })
 
 test('a wallet move clears the shared entry with the reads it drops', () => {
-	const typed: State = { ...ethLoadedState(), nameEntry: { draft: 'alice.gwei', error: null, filled: null, submitted: null } }
+	const typed: State = { ...ethLoadedState(), nameEntry: { draft: 'alice.gwei', error: null, submitted: null } }
 	const moved = nextState(actions.accountsChanged(typed, [OTHER_WALLET]))
-	assert.deepEqual(moved.nameEntry, { draft: '', error: null, filled: null, submitted: null })
+	assert.deepEqual(moved.nameEntry, { draft: '', error: null, submitted: null })
 	assert.deepEqual(moved.renewal.read, { status: 'idle' })
 })
 
-// The account's own name is the only read on the page that answers for no name in hand, so a case drives it with a client of its own: every call it was asked for is recorded, which is how the round's cost is counted.
+// The account's own name is the only read on the page that answers for no name in hand.
 const GWEI_NAME = 'ens.gwei'
 const GWEI_TOKEN = BigInt(namehash(GWEI_NAME))
 
@@ -1941,7 +1931,7 @@ function textAnswer(value: string): Hex {
 	return `0x${wordOf(0x20n)}${wordOf(BigInt(bytes.length))}${hex.padEnd(Math.ceil(hex.length / 64) * 64, '0')}`
 }
 
-// A client that answers the reverse reads the two systems make and records what it was asked, so a case can count the calls and prove they were answered at one block.
+// A client that answers the reverse reads the two systems make and records what it was asked.
 function connectedNameClient(answers: Readonly<Record<string, Hex>>): { readonly client: ChainClient; readonly blockReads: () => number; readonly calls: readonly ReadCallRequest[] } {
 	const calls: ReadCallRequest[] = []
 	let blockReads = 0
@@ -1988,9 +1978,9 @@ const NO_ETH_ANSWER = { [callKey(REGISTRY, encodeCall(registry.resolver, hexToBy
 test('the connected name is read from both systems in one round', async () => {
 	const scripted = connectedNameClient({
 		// `NameNFT.reverseResolve` answers the name the account set, and the forward cross-check has to see the same full name and this account as its holder.
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiReverse.reverseResolve, MOVED))]: textAnswer(GWEI_NAME),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiReverse.getFullName, GWEI_TOKEN))]: textAnswer(GWEI_NAME),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.ownerOf, GWEI_TOKEN))]: addressAnswer(MOVED),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.reverseResolve, MOVED))]: textAnswer(GWEI_NAME),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.getFullName, GWEI_TOKEN))]: textAnswer(GWEI_NAME),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.ownerOf, GWEI_TOKEN))]: addressAnswer(MOVED),
 		...NO_ETH_ANSWER,
 	})
 	const readActions = actionsFor(scripted.client)
@@ -2004,10 +1994,10 @@ test('the connected name is read from both systems in one round', async () => {
 	const report = reports[0]
 	assert.ok(report !== undefined)
 	assert.equal(report.action, readActions.connectedNameReadLoaded)
-	assert.deepEqual(report.payload, { epoch: 1, origin: 'connect', name: GWEI_NAME })
+	assert.deepEqual(report.payload, { epoch: 1, name: GWEI_NAME })
 })
 
-// A client that answers one batch at a time: the test hands out every answer that has been asked for, then lets the read issue whatever those answers unblock, so the batches a lookup takes are its depth in round trips rather than its number of calls.
+// A client that answers one batch at a time: the test hands out every answer that has been asked for.
 type BatchCall = {
 	readonly request: ReadCallRequest
 	readonly batch: number
@@ -2048,7 +2038,7 @@ function batchingClient(answers: Readonly<Record<string, Hex>>): BatchingClient 
 		readTransactionNonce: async () => null,
 		readTransactionCount: async () => 0n,
 	}
-	// The settle waits a turn of the event loop first, so every call the last batch unblocked is issued before the next batch is handed out; `false` answers a read that has nothing outstanding.
+	// The settle waits a turn of the event loop first, so every call the last batch unblocked is issued before the next batch is handed out.
 	const settleBatch = async (): Promise<boolean> => {
 		await new Promise<void>((resolve) => setTimeout(resolve, 0))
 		const batch = waiting
@@ -2077,20 +2067,19 @@ async function settleLookup(result: Dispatchable<State>, chain: BatchingClient):
 	return reports
 }
 
-// The round reads one block and then the two systems beside each other, so its depth is the longer system's chain rather than the sum of the two: the `.gwei` read is its reverse answer and then the token pair, and the `.eth` read's four calls are the ones the round waits for.
-// Five round trips are this client's — the block it measured and four batches of calls; the transport's own `eth_chainId` is the sixth, and the fake client here stands in for the client that check lives in.
+// The round reads one block and then the two systems beside each other.
 test('the lookup reads the two systems beside each other, and the round is as deep as its longer read', async () => {
 	const aliceNode = namehash(ETH_SET_NAME)
 	const chain = batchingClient({
 		// The `.gwei` reverse record and the two readings of its token.
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiReverse.reverseResolve, MOVED))]: textAnswer(GWEI_NAME),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiReverse.getFullName, GWEI_TOKEN))]: textAnswer(GWEI_NAME),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.ownerOf, GWEI_TOKEN))]: addressAnswer(MOVED),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.reverseResolve, MOVED))]: textAnswer(GWEI_NAME),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.getFullName, GWEI_TOKEN))]: textAnswer(GWEI_NAME),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.ownerOf, GWEI_TOKEN))]: addressAnswer(MOVED),
 		// The `.eth` reverse node's resolver, the name it holds, and the two readings that confirm that name resolves back to this account.
 		[callKey(REGISTRY, encodeCall(registry.resolver, hexToBytes(REVERSE_NODE)))]: addressAnswer(RESOLVER),
 		[callKey(RESOLVER, encodeCall(reverseResolver.name, hexToBytes(REVERSE_NODE)))]: textAnswer(ETH_SET_NAME),
 		[callKey(REGISTRY, encodeCall(registry.resolver, hexToBytes(aliceNode)))]: addressAnswer(RESOLVER),
-		[callKey(RESOLVER, encodeCall(resolverRecordRead.addr, hexToBytes(aliceNode)))]: addressAnswer(MOVED),
+		[callKey(RESOLVER, encodeCall(publicResolver.addr, hexToBytes(aliceNode)))]: addressAnswer(MOVED),
 	})
 	const readActions = actionsFor(chain.client)
 
@@ -2104,13 +2093,13 @@ test('the lookup reads the two systems beside each other, and the round is as de
 	assert.equal(chain.calls.length, 7, 'the `.gwei` reverse answer and its token pair, then the four calls the `.eth` read is built from')
 	assert.equal(chain.batches(), 4, 'the round is as deep as the `.eth` read, which is the longer of the two')
 	assert.equal(reports.length, 1, 'the lookup reports one answer rather than one per system')
-	assert.deepEqual(reports[0]?.payload, { epoch: 1, origin: 'connect', name: GWEI_NAME })
+	assert.deepEqual(reports[0]?.payload, { epoch: 1, name: GWEI_NAME })
 })
 
-// An account whose two reverse records are both unset answers no name: one read per system, and an answered answer with no name, which the bar renders as the whole address.
+// An account whose two reverse records are both unset answers no name.
 test('an account with neither reverse record answers no name', async () => {
 	const scripted = connectedNameClient({
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiReverse.reverseResolve, MOVED))]: textAnswer(''),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.reverseResolve, MOVED))]: textAnswer(''),
 		...NO_ETH_ANSWER,
 	})
 	const readActions = actionsFor(scripted.client)
@@ -2121,110 +2110,51 @@ test('an account with neither reverse record answers no name', async () => {
 	assert.equal(scripted.calls.length, 2, 'one reverse read per system, and no forward check without a name to check')
 	const report = reports[0]
 	assert.ok(report !== undefined)
-	assert.deepEqual(report.payload, { epoch: 1, origin: 'connect', name: null })
-	const resolved = readActions.connectedNameReadLoaded(startedState(started), { epoch: 1, origin: 'connect', name: null })
+	assert.deepEqual(report.payload, { epoch: 1, name: null })
+	const resolved = readActions.connectedNameReadLoaded(startedState(started), { epoch: 1, name: null })
 	assert.ok(!Array.isArray(resolved), 'a name that does not exist starts no read')
 	assert.equal(shownConnectedName(nextState(resolved).connectedName), null)
 	assert.equal(nextState(resolved).nameEntry.draft, '', 'the box is left empty for the reader to type in')
 })
 
-// A connect is the one origin allowed to fill the box, and the submit it runs is the page's own: one name, one validation, all three tabs.
-test('a connect answer fills an empty box and starts the three reads', () => {
+// The answer is installed and nothing else: the bar states the account's own reverse name.
+test('an answer states the name in the bar and leaves the box and the tabs alone', () => {
 	const state: State = { ...connectedState(), connectedName: { epoch: 0, read: { status: 'loading' } } }
-	const result = actions.connectedNameReadLoaded(state, { epoch: 0, origin: 'connect', name: GWEI_NAME })
-	const next = startedState(result)
+	const answered = actions.connectedNameReadLoaded(state, { epoch: 0, name: GWEI_NAME })
 
-	assert.deepEqual(next.nameEntry, { draft: GWEI_NAME, error: null, filled: GWEI_NAME, submitted: GWEI_NAME })
-	assert.equal(next.renewal.subject?.name, GWEI_NAME)
-	assert.equal(next.records.name, GWEI_NAME)
-	assert.deepEqual(next.primary.read, { status: 'loading' })
-	assert.equal(effectCount(result), 3, 'the renewal, the records and the reverse read all start')
-})
-
-// The refresh origin is the whole reason the bar's own re-read cannot reach the box: the account's name arrives again after a primary-name write, and the reader's draft and the tabs' subject are then the reader's own, so one name from two origins has to part ways here.
-test('a refresh answer states the name and leaves the box and the tabs alone', () => {
-	const state: State = { ...connectedState(), connectedName: { epoch: 0, read: { status: 'loading' } } }
-
-	const refreshed = actions.connectedNameReadLoaded(state, { epoch: 0, origin: 'refresh', name: GWEI_NAME })
-	assert.ok(!Array.isArray(refreshed), 'a refresh answer starts no read')
-	const settled = nextState(refreshed)
-	assert.deepEqual(settled.nameEntry, { draft: '', error: null, filled: null, submitted: null }, 'the box is left empty for the reader to type in')
+	assert.ok(!Array.isArray(answered), 'a lookup answer starts no read')
+	const settled = nextState(answered)
+	assert.deepEqual(settled.nameEntry, { draft: '', error: null, submitted: null }, 'the box is left empty for the reader to type in')
 	assert.deepEqual(settled.renewal, state.renewal, 'no tab is given a name to read')
-	assert.equal(shownConnectedName(settled.connectedName), GWEI_NAME, 'the line states the name the refresh answered')
-
-	const connected = actions.connectedNameReadLoaded(state, { epoch: 0, origin: 'connect', name: GWEI_NAME })
-	assert.deepEqual(startedState(connected).nameEntry, { draft: GWEI_NAME, error: null, filled: GWEI_NAME, submitted: GWEI_NAME }, 'the same name from the connect origin fills the empty box and is submitted')
-	assert.equal(effectCount(connected), 3, 'and starts the name submission all three tabs read from')
+	assert.equal(shownConnectedName(settled.connectedName), GWEI_NAME, 'the line states the name the lookup answered')
 })
 
-test('a connect answer leaves a name the reader typed alone, and starts no read', () => {
-	const state: State = { ...connectedState(), connectedName: { epoch: 0, read: { status: 'loading' } }, nameEntry: { draft: 'alice.eth', error: null, filled: null, submitted: null } }
-	const next = actions.connectedNameReadLoaded(state, { epoch: 0, origin: 'connect', name: GWEI_NAME })
+test('an answer leaves a name the reader typed alone', () => {
+	const state: State = { ...connectedState(), connectedName: { epoch: 0, read: { status: 'loading' } }, nameEntry: { draft: 'alice.eth', error: null, submitted: null } }
+	const next = actions.connectedNameReadLoaded(state, { epoch: 0, name: GWEI_NAME })
 
-	assert.ok(!Array.isArray(next), 'nothing is read for a box this feature did not fill')
-	assert.deepEqual(nextState(next).nameEntry, { draft: 'alice.eth', error: null, filled: null, submitted: null })
+	assert.ok(!Array.isArray(next), 'the box already holds the reader\'s own name')
+	assert.deepEqual(nextState(next).nameEntry, { draft: 'alice.eth', error: null, submitted: null })
 })
 
-test('a connect answer replaces the name this feature filled, and never the name it finds there', () => {
-	const ours: NameEntryState = { draft: GWEI_NAME, error: null, filled: GWEI_NAME, submitted: null }
-	const replaced = actions.connectedNameReadLoaded({ ...connectedState(), connectedName: { epoch: 0, read: { status: 'loading' } }, nameEntry: ours }, { epoch: 0, origin: 'connect', name: ETH_SET_NAME })
-
-	assert.deepEqual(startedState(replaced).nameEntry, { draft: ETH_SET_NAME, error: null, filled: ETH_SET_NAME, submitted: ETH_SET_NAME })
-	assert.equal(effectCount(replaced), 3, 'the new name is read the way the box submits it')
-
-	const same: NameEntryState = { draft: GWEI_NAME, error: null, filled: null, submitted: null }
-	const untouched = actions.connectedNameReadLoaded({ ...connectedState(), connectedName: { epoch: 0, read: { status: 'loading' } }, nameEntry: same }, { epoch: 0, origin: 'connect', name: GWEI_NAME })
-	assert.deepEqual(startedState(untouched).nameEntry, { ...same, submitted: GWEI_NAME }, 'a box already holding the name is not rewritten, and the submit records the name it read')
-})
-
-// A reverse record naming something this page cannot read is a fact about the account, not a name for the box: the line states it, and nothing is written or read, so no refusal the reader did not ask for is announced beside the box.
-test('a connect answer naming a third system leaves the box empty and starts no read', () => {
+// A reverse record naming something this page cannot read is a fact about the account, not a name for the box.
+test('an answer naming a third system states the name and leaves the box empty', () => {
 	const state: State = { ...connectedState(), connectedName: { epoch: 0, read: { status: 'loading' } } }
-	const next = actions.connectedNameReadLoaded(state, { epoch: 0, origin: 'connect', name: 'alice.xyz' })
+	const next = actions.connectedNameReadLoaded(state, { epoch: 0, name: 'alice.xyz' })
 
 	assert.ok(!Array.isArray(next), 'a name neither system holds starts no read')
-	assert.deepEqual(nextState(next).nameEntry, { draft: '', error: null, filled: null, submitted: null })
+	assert.deepEqual(nextState(next).nameEntry, { draft: '', error: null, submitted: null })
 	assert.equal(shownConnectedName(nextState(next).connectedName), 'alice.xyz', 'the line still states the name the lookup answered')
 })
 
-// Renewal is the one tab that refuses a subname, and a submit of one would announce that refusal in the panel, so the connect fill stops at the header for the same reason it stops at a third system.
-test('a connect answer naming a subname leaves the box empty and starts no read', () => {
+// Renewal is the one tab that refuses a subname, and the answer states it in the bar alone for the same reason.
+test('an answer naming a subname states the name and starts no renewal', () => {
 	const state: State = { ...connectedState(), connectedName: { epoch: 0, read: { status: 'loading' } } }
-	const next = actions.connectedNameReadLoaded(state, { epoch: 0, origin: 'connect', name: 'sub.alice.eth' })
+	const next = actions.connectedNameReadLoaded(state, { epoch: 0, name: 'sub.alice.eth' })
 
 	assert.ok(!Array.isArray(next), 'a name the Renew tab cannot read starts no renewal')
-	assert.deepEqual(nextState(next).nameEntry, { draft: '', error: null, filled: null, submitted: null })
+	assert.deepEqual(nextState(next).nameEntry, { draft: '', error: null, submitted: null })
 	assert.equal(shownConnectedName(nextState(next).connectedName), 'sub.alice.eth')
-})
-
-// The fill's safety rests on an invariant that crosses two modules: no path but a wallet move clears the record of what this feature filled, so an edit of that fill is the reader's text from then on and is never written over.
-test('typing over a filled name keeps the record of the fill, and a submit keeps it too', () => {
-	const filled: State = { ...connectedState(), nameEntry: { draft: GWEI_NAME, error: null, filled: GWEI_NAME, submitted: null } }
-	const typed = nextState(actions.nameChanged(filled, inputEvent('alice.eth')))
-
-	assert.deepEqual(typed.nameEntry, { draft: 'alice.eth', error: null, filled: GWEI_NAME, submitted: null })
-	const submitted = startedState(actions.nameSubmitted(filled))
-	assert.equal(submitted.nameEntry.filled, GWEI_NAME, 'a submit keeps the record of the fill it read')
-})
-
-// A name from the other system, typed after a fill, is the reader's text like any other: the connect answer states the line and writes nothing, and the record of the fill stays what the box no longer holds.
-test('a box holding another system name after a fill is left alone', () => {
-	const state: State = { ...connectedState(), connectedName: { epoch: 0, read: { status: 'loading' } }, nameEntry: { draft: 'alice.eth', error: null, filled: GWEI_NAME, submitted: null } }
-	const next = actions.connectedNameReadLoaded(state, { epoch: 0, origin: 'connect', name: GWEI_NAME })
-
-	assert.ok(!Array.isArray(next), 'the box already holds the reader\'s own name')
-	assert.deepEqual(nextState(next).nameEntry, { draft: 'alice.eth', error: null, filled: GWEI_NAME, submitted: null })
-})
-
-// The fill is a write to the box the page refuses while a send holds the slot, so the answer stops at the header: a name nothing would read must not stand where the flow's own name was typed.
-test('a connect answer during a send fills nothing and starts no read', () => {
-	const sending = startedState(actions.renewalRenewSubmitted(ethLoadedState()))
-	const state: State = { ...sending, connectedName: { epoch: 0, read: { status: 'loading' } } }
-	const next = actions.connectedNameReadLoaded(state, { epoch: 0, origin: 'connect', name: GWEI_NAME })
-
-	assert.ok(!Array.isArray(next), 'no read starts while a send holds the slot')
-	assert.deepEqual(nextState(next).nameEntry, { draft: '', error: null, filled: null, submitted: null })
-	assert.equal(shownConnectedName(nextState(next).connectedName), GWEI_NAME, 'the line still states the name the lookup answered')
 })
 
 // A refresh is the header's alone: the box holds the name the reader is working on, and the tabs' subjects are that name.
@@ -2234,7 +2164,7 @@ test('a settled primary write refreshes the line and leaves the box and the tabs
 		...loaded,
 		tx: { status: 'pending', epoch: 2, flow: 'primary', sentSteps: [] },
 		connectedName: { epoch: 5, read: { status: 'answered', name: GWEI_NAME } },
-		nameEntry: { draft: 'bob.eth', error: null, filled: null, submitted: null },
+		nameEntry: { draft: 'bob.eth', error: null, submitted: null },
 	}
 	const result = actions.primaryWriteSettled(sending, { epoch: 2, outcome: { status: 'confirmed', hashes: ['0xaa'] } })
 	const next = startedState(result)
@@ -2265,7 +2195,7 @@ test('a wallet move drops the connected name, and an answer for the account that
 	const dropped = nextState(actions.walletDisconnected(answered))
 
 	assert.deepEqual(dropped.connectedName, { epoch: 4, read: { status: 'idle' } })
-	assert.equal(actions.connectedNameReadLoaded(dropped, { epoch: 3, origin: 'connect', name: GWEI_NAME }), dropped)
+	assert.equal(actions.connectedNameReadLoaded(dropped, { epoch: 3, name: GWEI_NAME }), dropped)
 	assert.equal(actions.connectedNameReadFailed(dropped, { epoch: 3, origin: 'connect' }), dropped)
 })
 
@@ -2279,7 +2209,7 @@ test('a wallet that lands on another chain starts no connected-name lookup', () 
 	assert.deepEqual(nextState(landed).connectedName, { epoch: 0, read: { status: 'idle' } })
 })
 
-// A lookup the node refuses is recorded as a failure and nothing else: the bar answers it with the whole address, which is a fact about the account rather than a blank line.
+// A lookup the node refuses is recorded as a failure and nothing else.
 test('a failed lookup is recorded and shows no name', async () => {
 	const readActions = actionsFor(failingClient())
 	const reports = await runEffect(readActions.accountsChanged(connectedState(4), [OTHER_WALLET]))
@@ -2295,28 +2225,7 @@ test('a failed lookup is recorded and shows no name', async () => {
 	assert.equal(shownConnectedName(loading.connectedName), null, 'a lookup still running shows no name either')
 })
 
-// The one fill rule, so the answers the store branches on are the ones written down here: fill, leave alone, and not ours.
-test('the box is filled only when it is empty or still holds what this feature filled', () => {
-	const empty: NameEntryState = { draft: '', error: null, filled: null, submitted: null }
-	assert.deepEqual(filledNameEntry(empty, GWEI_NAME), { draft: GWEI_NAME, error: null, filled: GWEI_NAME, submitted: null })
-
-	const ours: NameEntryState = { draft: GWEI_NAME, error: null, filled: GWEI_NAME, submitted: null }
-	assert.deepEqual(filledNameEntry(ours, ETH_SET_NAME), { draft: ETH_SET_NAME, error: null, filled: ETH_SET_NAME, submitted: null })
-
-	const already: NameEntryState = { draft: GWEI_NAME, error: null, filled: null, submitted: null }
-	assert.equal(filledNameEntry(already, GWEI_NAME), null, 'a box already holding the name is a value-based no-op, not a write')
-
-	const typed: NameEntryState = { draft: 'alice.eth', error: null, filled: null, submitted: null }
-	assert.equal(filledNameEntry(typed, GWEI_NAME), null)
-	const typedOverOurs: NameEntryState = { draft: 'alice.eth', error: null, filled: GWEI_NAME, submitted: null }
-	assert.equal(filledNameEntry(typedOverOurs, GWEI_NAME), null, "an edit of our own fill is the reader's text now")
-
-	// A guard rather than a state any transition produces: every connect starter clears the box first, so an empty box that still records a fill is unreachable today, and the record of the fill is what keeps it refused if a second starter ever leaves one.
-	const cleared: NameEntryState = { draft: '', error: null, filled: GWEI_NAME, submitted: null }
-	assert.equal(filledNameEntry(cleared, ETH_SET_NAME), null, 'an empty box that still records a fill is refused, though no transition produces one today')
-})
-
-// The tab area's one trigger, so the first paint and the moment a read is asked for cannot disagree: nothing is submitted at the start, typing writes no marker, a submit records the name it read, and a wallet move clears that record with the draft while a live flow keeps the area on the page.
+// The tab area's one trigger, so the first paint and the moment a read is asked for cannot disagree.
 test('the tab area appears on a submitted name and leaves with a wallet move', () => {
 	const state = connectedState()
 	assert.equal(showsTabArea(state), false, 'the page opens with no tab area')
@@ -2336,8 +2245,7 @@ test('the tab area appears on a submitted name and leaves with a wallet move', (
 	assert.equal(showsTabArea(live), true, 'a flow that outlives the wallet move keeps its notice and its retained-send line on the page')
 })
 
-// The control a keyboard reader is on leaves the page with the tab area, so the move that hides the area is the one transition that asks for focus: the store names no element, and the port that does is run here the way the composition root runs it.
-// A move that keeps the area on the page asks for nothing, because nothing the reader could be on left the page.
+// The control a keyboard reader is on leaves the page with the tab area.
 test('a wallet move that hides the tab area hands the name box to the focus port', () => {
 	const focus: unknown[] = []
 	const driven = createActions({
@@ -2352,7 +2260,7 @@ test('a wallet move that hides the tab area hands the name box to the focus port
 			throw new Error('a wallet move never reaches the transaction executor')
 		},
 	})
-	const submitted = startedState(driven.nameSubmitted({ ...connectedState(), nameEntry: { draft: GWEI_NAME, error: null, filled: null, submitted: null } }))
+	const submitted = startedState(driven.nameSubmitted({ ...connectedState(), nameEntry: { draft: GWEI_NAME, error: null, submitted: null } }))
 	assert.deepEqual(focus, [], 'the area appearing moves no focus')
 
 	const live: State = { ...submitted, tx: { status: 'pending', epoch: 2, flow: 'eth', sentSteps: [] } }
@@ -2368,8 +2276,7 @@ test('a wallet move that hides the tab area hands the name box to the focus port
 	assert.deepEqual(focus, ['name-entry'], 'and the port is the one that moves the focus')
 })
 
-// The reachable shape of a read that never started, on the panel that renders it: press Read with no wallet connected, then connect an account whose reverse lookup answers no name.
-// The marker the press wrote survives the first connect, because that connect had no account to leave, so the tab area appears with every read still idle: a read nothing has started has nothing outstanding, and a mark here would state a wait that cannot end.
+// The reachable shape of a read that never started, on the panel that renders it.
 test('a panel whose reads never started marks no wait', () => {
 	const state = createInitialState({ injected: { status: 'available', provider: fakeProvider() } })
 	const pressed = nextState(actions.nameSubmitted(nextState(actions.nameChanged(state, inputEvent(GWEI_NAME)))))
@@ -2381,7 +2288,7 @@ test('a panel whose reads never started marks no wait', () => {
 
 	const connecting = startedState(actions.connect(pressed))
 	const connected = startedState(actions.walletLoaded(connecting, { epoch: connecting.wallet.epoch, accounts: [WALLET], chainId: CHAIN_ID }))
-	const answered = nextState(actions.connectedNameReadLoaded(connected, { epoch: connected.connectedName.epoch, origin: 'connect', name: null }))
+	const answered = nextState(actions.connectedNameReadLoaded(connected, { epoch: connected.connectedName.epoch, name: null }))
 
 	assert.equal(answered.nameEntry.submitted, GWEI_NAME, 'a first connect leaves the marker the press wrote')
 	assert.deepEqual([answered.renewal.read.status, answered.primary.read.status, answered.records.read.status], ['idle', 'idle', 'idle'], 'a lookup that answers no name submits nothing')
@@ -2390,12 +2297,12 @@ test('a panel whose reads never started marks no wait', () => {
 	assert.equal(elementsWhere(viewRecords(answered, actions), 'role', 'img').length, 0, 'and the record panel marks none either')
 })
 
-// A wallet move during a live flow keeps the tab area on the page through `tx.status !== 'idle'`, and it drops every tab's round: the answer the account that left was reading for can no longer land, so no panel may be left marking a wait for it.
+// A wallet move during a live flow keeps the tab area on the page through `tx.status !== 'idle'`.
 test('a wallet move mid-flow leaves no tab read waiting', () => {
 	const loaded = ethLoadedState()
 	const reading: State = {
 		...loaded,
-		nameEntry: { draft: 'vitalik.eth', error: null, filled: null, submitted: 'vitalik.eth' },
+		nameEntry: { draft: 'vitalik.eth', error: null, submitted: 'vitalik.eth' },
 		renewal: { ...loaded.renewal, read: { status: 'loading' } },
 		primary: { ...loaded.primary, read: { status: 'loading' } },
 		records: { ...loaded.records, name: 'vitalik.eth', read: { status: 'loading' } },
@@ -2410,7 +2317,7 @@ test('a wallet move mid-flow leaves no tab read waiting', () => {
 	assert.equal(elementsWhere(viewRecords(moved, actions), 'role', 'img').length, 0, 'and neither does the record panel')
 })
 
-// The entry's one answer, so the submit and the connect fill ask one question: the name a reader's draft reads and the system it belongs to, or the sentence a submit would raise and the place that sentence belongs — beside the box, or in the Renew tab for a name renewal cannot take.
+// The entry's one answer, so the submit and the connect fill ask one question.
 test('the shared entry answers one refusal and one readable name', () => {
 	assert.deepEqual(entrySubmit('  '), { status: 'refused', place: 'entry', error: { kind: 'input', field: 'name', message: 'Type the .gwei or .eth name you want to read.' } })
 	assert.deepEqual(entrySubmit('alice..eth'), { status: 'refused', place: 'entry', error: { kind: 'input', field: 'name', message: 'That name is not a valid ENS name.' } })
@@ -2428,49 +2335,14 @@ test('the shared entry answers one refusal and one readable name', () => {
 	})
 })
 
-// A reader who typed the account's own name before connecting left the box holding the name and three tabs that have read nothing: the connect starts the shared read on that name, writes nothing to the box and raises no sentence.
-test('a connect answer for a name the box already holds starts the read no tab has made', () => {
-	const state: State = { ...connectedState(), connectedName: { epoch: 0, read: { status: 'loading' } }, nameEntry: { draft: GWEI_NAME, error: null, filled: null, submitted: null } }
-	assert.equal(isEveryTabUnread(state), true, 'the name was typed before any wallet could read it')
-	const result = actions.connectedNameReadLoaded(state, { epoch: 0, origin: 'connect', name: GWEI_NAME })
-	const next = startedState(result)
-
-	assert.equal(effectCount(result), 3, 'the renewal, the records and the reverse read all start')
-	assert.equal(next.nameEntry.draft, state.nameEntry.draft, 'the box is not rewritten: it already holds the name')
-	assert.equal(next.nameEntry.filled, state.nameEntry.filled)
-	assert.equal(next.nameEntry.submitted, GWEI_NAME, 'the submit that read the name is what puts the tab area on the page')
-	assert.equal(next.renewal.subject?.name, GWEI_NAME)
-	assert.equal(next.nameEntry.error, null, 'the fill raises no sentence')
-	assert.equal(next.renewal.draftError, null)
-
-	// A tab that has read holds the reader's subject, so the same answer writes nothing and starts nothing.
-	const read: State = { ...state, renewal: ethLoadedState().renewal }
-	assert.equal(isEveryTabUnread(read), false)
-	const kept = actions.connectedNameReadLoaded(read, { epoch: 0, origin: 'connect', name: GWEI_NAME })
-	assert.ok(!Array.isArray(kept), 'a read this page has already answered is not started again')
-	assert.equal(nextState(kept).renewal, read.renewal)
-})
-
-// The box is read by the page's own comparison rather than by its bytes, so the reader who typed the account's name in another spelling before connecting is holding that name and not a second one: the connect starts the shared read, writes nothing to the box and raises no sentence.
-test('a connect answer for a name the box holds in another spelling starts the read no tab has made', () => {
-	const state: State = { ...connectedState(), connectedName: { epoch: 0, read: { status: 'loading' } }, nameEntry: { draft: 'ENS.gwei', error: null, filled: null, submitted: null } }
-	const result = actions.connectedNameReadLoaded(state, { epoch: 0, origin: 'connect', name: GWEI_NAME })
-	const next = startedState(result)
-
-	assert.equal(effectCount(result), 3, 'the renewal, the records and the reverse read all start')
-	assert.equal(next.nameEntry.draft, state.nameEntry.draft, 'the box keeps the spelling the reader typed')
-	assert.equal(next.nameEntry.submitted, GWEI_NAME, 'the submit records the name the page read, not the bytes the box holds')
-	assert.equal(next.renewal.subject?.name, GWEI_NAME, 'the tabs read the name the page reads, not the bytes the box holds')
-})
-
-// A refresh is the same account asked again, so a lookup that fails there says nothing about the name the line already states: answered, then the refresh fails, and the bar still shows the name.
+// A refresh is the same account asked again, so a lookup that fails there says nothing about the name the line already states.
 test('a failed refresh keeps the name the bar already stated', () => {
 	const loaded = primaryLoadedState({ target: ethTarget() })
 	const sending: State = {
 		...loaded,
 		tx: { status: 'pending', epoch: 2, flow: 'primary', sentSteps: [] },
 		connectedName: { epoch: 5, read: { status: 'answered', name: GWEI_NAME } },
-		nameEntry: { draft: 'bob.eth', error: null, filled: null, submitted: null },
+		nameEntry: { draft: 'bob.eth', error: null, submitted: null },
 	}
 	const refreshed = startedState(actions.primaryWriteSettled(sending, { epoch: 2, outcome: { status: 'confirmed', hashes: ['0xaa'] } }))
 	assert.equal(shownConnectedName(refreshed.connectedName), GWEI_NAME, 'the line keeps its name while the new lookup runs')

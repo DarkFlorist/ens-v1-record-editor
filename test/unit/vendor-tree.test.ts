@@ -8,9 +8,7 @@ import type { TestContext } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { repoRoot } from './repo-root.js'
 
-// The vendored tree is the code the page actually loads, so `scripts/vendor.mjs` checks it against `package.json` and `node_modules` before every build, and each way it can disagree is a separate check that has to keep catching its own kind of tampering.
-// Those routes are exercised here on a throwaway tree built under the system temp directory: nothing reads or writes the repository's own `vendor/` or `node_modules`, so a case cannot be confused by a real dependency, and the fixture is removed when its test ends.
-// The script is plain JavaScript tooling rather than part of the app's TypeScript program, so it is loaded through its file URL in the repository root rather than an import a caller could follow, and the one export the cases use is narrowed rather than assumed.
+// The vendored tree is the code the page loads, so `scripts/vendor.mjs` checks it against `package.json` and `node_modules` before every build.
 
 const ROOT = repoRoot(import.meta.url)
 const VENDOR_SCRIPT_URL = pathToFileURL(join(ROOT, 'scripts', 'vendor.mjs')).href
@@ -26,43 +24,31 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-async function verifyVendoredTree(root: string): Promise<Verdict> {
+// The script is plain JavaScript tooling rather than part of the app's TypeScript program.
+async function problemsFrom(name: string, args: readonly unknown[]): Promise<Verdict> {
 	const module: unknown = await import(VENDOR_SCRIPT_URL)
-	const check = isRecord(module) ? Reflect.get(module, 'verifyVendoredTree') : null
-	if (typeof check !== 'function') throw new Error('scripts/vendor.mjs does not export verifyVendoredTree')
-	const verdict: unknown = check(root)
-	if (!isRecord(verdict)) throw new Error('verifyVendoredTree did not answer with a verdict')
-	const problems = verdict['problems']
+	const check = isRecord(module) ? Reflect.get(module, name) : null
+	if (typeof check !== 'function') throw new Error(`scripts/vendor.mjs does not export ${name}`)
+	const verdict: unknown = check(...args)
+	const problems = Array.isArray(verdict) ? verdict : isRecord(verdict) ? verdict['problems'] : null
 	if (!Array.isArray(problems) || !problems.every((problem): problem is string => typeof problem === 'string')) {
-		throw new Error('verifyVendoredTree did not answer with the problems it found')
+		throw new Error(`${name} did not answer with the problems it found`)
 	}
 	return problems
 }
 
-// The map's targets are resolved against the root the caller names rather than the repository the script lives in, which is what lets the build check them against the served tree it just wrote.
-async function verifyMapTargets(importMap: ReadonlyMap<string, string>, targetRoot: string): Promise<Verdict> {
-	const module: unknown = await import(VENDOR_SCRIPT_URL)
-	const check = isRecord(module) ? Reflect.get(module, 'verifyImportMap') : null
-	if (typeof check !== 'function') throw new Error('scripts/vendor.mjs does not export verifyImportMap')
-	const verdict: unknown = check(importMap, [], targetRoot)
-	if (!Array.isArray(verdict) || !verdict.every((problem): problem is string => typeof problem === 'string')) {
-		throw new Error('verifyImportMap did not answer with the problems it found')
-	}
-	return verdict
+function verifyVendoredTree(root: string): Promise<Verdict> {
+	return problemsFrom('verifyVendoredTree', [root])
 }
 
-// The served copy is checked against the same manifest `verifyVendoredTree` checks `vendor/` against, because `dist/vendor/` is the tree a deployer publishes: the build writes it after the vendored tree was verified, so the copy is what has to be re-hashed.
-async function verifyServedVendorTree(root: string, servedDir: string): Promise<Verdict> {
-	const module: unknown = await import(VENDOR_SCRIPT_URL)
-	const check = isRecord(module) ? Reflect.get(module, 'verifyServedVendorTree') : null
-	if (typeof check !== 'function') throw new Error('scripts/vendor.mjs does not export verifyServedVendorTree')
-	const verdict: unknown = check(root, servedDir)
-	if (!isRecord(verdict)) throw new Error('verifyServedVendorTree did not answer with a verdict')
-	const problems = verdict['problems']
-	if (!Array.isArray(problems) || !problems.every((problem): problem is string => typeof problem === 'string')) {
-		throw new Error('verifyServedVendorTree did not answer with the problems it found')
-	}
-	return problems
+// The map's targets are resolved against the root the caller names rather than the repository the script lives in.
+function verifyMapTargets(importMap: ReadonlyMap<string, string>, targetRoot: string): Promise<Verdict> {
+	return problemsFrom('verifyImportMap', [importMap, [], targetRoot])
+}
+
+// The served copy is checked against the same manifest `verifyVendoredTree` checks `vendor/` against.
+function verifyServedVendorTree(root: string, servedDir: string): Promise<Verdict> {
+	return problemsFrom('verifyServedVendorTree', [root, servedDir])
 }
 
 function sha256(text: string): string {
@@ -79,7 +65,7 @@ function writeJson(root: string, relativePath: string, value: unknown): void {
 	write(root, relativePath, `${JSON.stringify(value, null, 2)}\n`)
 }
 
-// The manifest the vendoring step writes: per served file, the path inside its package the bytes came from and the sha256 of those bytes, and a served file whose name its package shares records the same path on both sides.
+// The manifest the vendoring step writes: per served file, the path inside its package the bytes came from and the sha256 of those bytes.
 function manifestEntry(version: string, files: Readonly<Record<string, { readonly source: string; readonly sha256: string }>>): unknown {
 	return { packages: { [PACKAGE_NAME]: { version, files } } }
 }
@@ -88,7 +74,7 @@ function recorded(sha256: string, source = VENDORED_FILE): { readonly source: st
 	return { source, sha256 }
 }
 
-// A tree that agrees with itself in every way the verification checks: one declared dependency, its installed copy, the vendored copy, and a manifest recording the version and the hash of the file that was copied.
+// A tree that agrees with itself in every way the verification checks.
 function createFixture(context: TestContext): string {
 	const root = mkdtempSync(join(tmpdir(), 'vendored-tree-'))
 	context.after(() => rmSync(root, { recursive: true, force: true }))
@@ -100,10 +86,17 @@ function createFixture(context: TestContext): string {
 	return root
 }
 
-// The served copy the build writes: `dist/vendor/` holds the vendored tree with the metadata files pruned, so it is the vendored files and no manifest of its own.
+// The served copy the build writes: `dist/vendor/` holds the vendored tree with the metadata files pruned.
 function serveVendoredCopy(root: string, body = VENDORED_BODY): string {
 	write(root, `dist/vendor/${PACKAGE_NAME}/${VENDORED_FILE}`, body)
 	return join(root, 'dist', 'vendor')
+}
+
+// A package file the vendoring step renames: the served name is `index.js`.
+function renameSourceToMjs(root: string): void {
+	rmSync(join(root, 'node_modules', PACKAGE_NAME, VENDORED_FILE))
+	write(root, `node_modules/${PACKAGE_NAME}/index.mjs`, VENDORED_BODY)
+	writeJson(root, 'vendor/packages.json', manifestEntry(PACKAGE_VERSION, { [VENDORED_FILE]: recorded(sha256(VENDORED_BODY), 'index.mjs') }))
 }
 
 function reported(problems: Verdict): string {
@@ -114,7 +107,7 @@ test('a vendored tree that matches package.json and node_modules passes', async 
 	assert.deepEqual(await verifyVendoredTree(createFixture(context)), [])
 })
 
-// One edited byte is the tampering a stale copy of a vendored module looks like: the hash the manifest recorded no longer matches the file, and the file no longer matches the installed package it came from.
+// One edited byte is the tampering a stale copy of a vendored module looks like.
 test('a vendored file whose bytes were edited is reported', async (context) => {
 	const root = createFixture(context)
 	write(root, `vendor/${PACKAGE_NAME}/${VENDORED_FILE}`, 'export const answer = 2\n')
@@ -124,7 +117,7 @@ test('a vendored file whose bytes were edited is reported', async (context) => {
 	assert.match(reported(problems), /vendor\/alpha\/index\.js holds [0-9a-f]{12}, but node_modules\/alpha\/index\.js holds [0-9a-f]{12}/)
 })
 
-// A package file the vendoring step renames is still compared with the bytes that package ships: the served name is `index.js`, because a `.mjs` answer is missing from many a host's MIME table, and the installed file it came from is the `index.mjs` the manifest records as its source.
+// A vendored file served under a renamed extension is still compared with the bytes that package ships.
 test('a vendored file served under a renamed extension is compared with the package file it came from', async (context) => {
 	const root = createFixture(context)
 	rmSync(join(root, 'vendor', PACKAGE_NAME, VENDORED_FILE))
@@ -136,21 +129,19 @@ test('a vendored file served under a renamed extension is compared with the pack
 	assert.deepEqual(await verifyVendoredTree(root), [])
 })
 
-// The source path is what ties a served file to its package, so one that names no installed file is reported rather than trusted: the copy cannot be traced to the code it claims to be.
+// The source path is what ties a served file to its package, so one that names no installed file is reported rather than trusted.
 test('a manifest source path with no installed file is reported', async (context) => {
 	const root = createFixture(context)
 	writeJson(root, 'vendor/packages.json', manifestEntry(PACKAGE_VERSION, { [VENDORED_FILE]: recorded(sha256(VENDORED_BODY), 'index.mjs') }))
 
-	assert.match(reported(await verifyVendoredTree(root)), /vendor\/alpha\/index\.js has no counterpart at node_modules\/alpha\/index\.mjs, so it cannot be traced to an installed package/)
+	assert.match(reported(await verifyVendoredTree(root)), /vendor\/alpha\/index\.js has no counterpart at node_modules\/alpha\/index\.mjs/)
 })
 
-// A served file whose bytes were swapped for a second copy of another package file is the tampering the hash exists for, and a renamed file is compared by the bytes rather than by the name it is served under.
+// A renamed file is compared by the bytes rather than by the name it is served under.
 test('a renamed vendored file whose bytes disagree with its package file is reported', async (context) => {
 	const root = createFixture(context)
-	rmSync(join(root, 'node_modules', PACKAGE_NAME, VENDORED_FILE))
-	write(root, `node_modules/${PACKAGE_NAME}/index.mjs`, VENDORED_BODY)
+	renameSourceToMjs(root)
 	write(root, `vendor/${PACKAGE_NAME}/${VENDORED_FILE}`, 'export const answer = 2\n')
-	writeJson(root, 'vendor/packages.json', manifestEntry(PACKAGE_VERSION, { [VENDORED_FILE]: recorded(sha256(VENDORED_BODY), 'index.mjs') }))
 
 	const problems = await verifyVendoredTree(root)
 	assert.match(reported(problems), /vendor\/alpha\/index\.js holds [0-9a-f]{12}, but vendor\/packages\.json records [0-9a-f]{12}/)
@@ -189,15 +180,15 @@ test('a missing vendor/packages.json is reported', async (context) => {
 	assert.match(reported(await verifyVendoredTree(root)), /vendor\/packages\.json is missing or carries no "packages" object/)
 })
 
-// A dependency the app declares but never vendored is code the page would fail to import, so the package is reported even though no vendored file names it.
+// A dependency the app declares but never vendored is code the page would fail to import.
 test('a declared package with no vendored entry is reported', async (context) => {
 	const root = createFixture(context)
 	writeJson(root, 'package.json', { dependencies: { [PACKAGE_NAME]: PACKAGE_VERSION, beta: PACKAGE_VERSION } })
 
-	assert.match(reported(await verifyVendoredTree(root)), /package\.json declares "beta", but vendor\/packages\.json has no entry for it, so nothing records that its code was vendored/)
+	assert.match(reported(await verifyVendoredTree(root)), /package\.json declares "beta", but vendor\/packages\.json has no entry for it/)
 })
 
-// A vendored copy from an older version than the installed one is exactly the stale tree this check exists for: the page would run code the manifest does not name.
+// A vendored copy from an older version than the installed one is the stale tree this check exists for.
 test('a vendored version that disagrees with node_modules is reported', async (context) => {
 	const root = createFixture(context)
 	writeJson(root, `node_modules/${PACKAGE_NAME}/package.json`, { name: PACKAGE_NAME, version: '1.1.0' })
@@ -214,7 +205,7 @@ test('a vendored version that disagrees with the pinned dependency is reported',
 	assert.match(reported(await verifyVendoredTree(root)), /package\.json pins "alpha" at 1\.1\.0, but vendor\/ holds 1\.0\.0/)
 })
 
-// A target the tree it is verified against does not carry is a specifier that resolves to nothing in the browser, and the root is the half that decides it: the same map passes against a tree holding the file and fails against one that does not.
+// The same map passes against a tree holding the file and fails against one that does not, which is what makes the root the half that decides it.
 test('an import map target missing from the tree it is verified against is reported', async (context) => {
 	const root = createFixture(context)
 	const importMap = new Map([['alpha', `./vendor/${PACKAGE_NAME}/${VENDORED_FILE}`]])
@@ -226,13 +217,13 @@ test('an import map target missing from the tree it is verified against is repor
 	assert.match(reported(problems), /import map target missing for "alpha"/)
 })
 
-// A served copy that agrees with the manifest in every way is the tree a build publishes, so the check has to pass on it rather than report every file as unrecorded.
+// A served copy that agrees with the manifest in every way is the tree a build publishes.
 test('a served vendor copy that matches vendor/packages.json passes', async (context) => {
 	const root = createFixture(context)
 	assert.deepEqual(await verifyServedVendorTree(root, serveVendoredCopy(root)), [])
 })
 
-// One edited byte under `dist/vendor/` after the copy is exactly the tampering this check exists for: the published tree runs code the manifest does not record, and every check of `vendor/` stays green while it does.
+// One edited byte under `dist/vendor/` after the copy is the tampering this check exists for.
 test('a served vendor file whose bytes were edited is reported', async (context) => {
 	const root = createFixture(context)
 	const servedDir = serveVendoredCopy(root, 'export const answer = 2\n')
@@ -256,4 +247,31 @@ test('a vendored file missing from the served copy is reported', async (context)
 	rmSync(join(servedDir, PACKAGE_NAME, VENDORED_FILE))
 
 	assert.match(reported(await verifyServedVendorTree(root, servedDir)), /dist\/vendor\/alpha\/index\.js is listed in vendor\/packages\.json but missing from the served tree/)
+})
+
+// The scan reads the keyword where the code wrote it and the specifier from the quoted string that follows.
+async function specifiersFound(source: string): Promise<readonly string[]> {
+	const module: unknown = await import(VENDOR_SCRIPT_URL)
+	const scan = isRecord(module) ? Reflect.get(module, 'scanSpecifiers') : null
+	if (typeof scan !== 'function') throw new Error('scripts/vendor.mjs does not export scanSpecifiers')
+	const found: unknown = scan(source)
+	if (!Array.isArray(found) || !found.every((specifier): specifier is string => typeof specifier === 'string')) {
+		throw new Error('scanSpecifiers did not answer with the specifiers it found')
+	}
+	return found
+}
+
+// A message that spells an import is text rather than a module the vendoring step would try to resolve and copy.
+test('a string literal that spells an import yields no specifier', async () => {
+	assert.deepEqual(await specifiersFound(`const message = "use import 'x' instead"`), [])
+})
+
+// A quoted module export name is the ES2022 spelling of a re-export, so the specifier after it is reported like any other.
+test('a quoted module export name yields the specifier that follows it', async () => {
+	assert.deepEqual(await specifiersFound('export { "a" as b } from "./x.js"'), ['./x.js'])
+})
+
+// A backtick inside a string inside an interpolation ends that string rather than the template around it.
+test('a template whose interpolation holds a backtick hides no later specifier', async () => {
+	assert.deepEqual(await specifiersFound('const t = `a ${"`"} b`\nconst s = "has ` tick"\nimport \'hidden\'\n'), ['hidden'])
 })

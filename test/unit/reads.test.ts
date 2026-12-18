@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { baseRegistrar, encodeCall, encodeCallWithoutArguments, ensV2Registry, ethRenewerV1, gweiAddrCoinRead, gweiNameNft, gweiRecordRead, nameWrapper, registry, resolverAddrCoin, resolverRecordRead, resolverSetAddr, resolverSetAddrCoin, resolverWrite, usdc } from '../../src/eth/abi.js'
+import { baseRegistrar, encodeCall, encodeCallWithoutArguments, ensV2Registry, ethRenewerV1, nameNft, nameWrapper, registry, resolverAddrCoin, publicResolver, resolverSetAddr, resolverSetAddrCoin, usdc } from '../../src/eth/abi.js'
 import { hexToBytes } from '../../src/eth/hex.js'
 import { BASE_REGISTRAR, CHAIN_ID, ENS_V2_ETH_REGISTRY, ETH_RENEWER_V1, GWEI_NAME_NFT, MAX_TIMESTAMP_SECONDS, NAME_WRAPPER, REGISTRY, SECONDS_PER_DAY, USDC, ZERO_ADDRESS } from '../../src/ens/addresses.js'
 import type { Address, Hex } from '../../src/ens/addresses.js'
@@ -14,14 +14,14 @@ import { formatDays } from '../../src/ui/format.js'
 import { RpcChainError, RpcRevertError, RpcTransportError, TRY_AGAIN_TEXT } from '../../src/chain/chain-client.js'
 import type { BlockHeader, ChainClient, ReadCallRequest } from '../../src/chain/chain-client.js'
 
-// Every read here runs against a scripted chain client: an unscripted call throws, so a stray read (a hardcoded resolver, an `ownerOf` for an expired name) fails the test instead of passing quietly.
+// Every read here runs against a scripted chain client: an unscripted call throws.
 
 const WALLET: Address = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'
 const OWNER: Address = '0xd8da6bf26964af9d7eed9e03e53415d37aa96045'
 const RESOLVER: Address = '0x231b0ee14048e9dccd1d247744d114a4eb5e8e63'
 const NODE = namehash('vitalik.eth')
 const NODE_BYTES = hexToBytes(NODE)
-// The `.eth` store answers at the resolver its name reports, and the `.gwei` store is `NameNFT` keyed by the token id, which is uint256(namehash(fullName)).
+// The `.eth` store answers at the resolver its name reports.
 const ETH_STORE = ethRecordStore(NODE, RESOLVER)
 const GWEI_NODE = namehash('ens.gwei')
 const GWEI_TOKEN_ID = BigInt(GWEI_NODE)
@@ -94,11 +94,11 @@ function textAnswer(value: string): Hex {
 	return dynamicAnswer(new TextEncoder().encode(value))
 }
 
-// The clearing write of each setter the record editor's form can send: the zero address and empty bytes, because the permission read only asks whether the resolver accepts the caller.
+// The clearing write of each setter the record editor's form can send.
 const PROBE_DATA = {
 	ethAddress: encodeCall(resolverSetAddr.setAddr, { node: NODE_BYTES, address: ZERO_ADDRESS }),
-	text: encodeCall(resolverWrite.setText, { node: NODE_BYTES, key: 'description', value: '' }),
-	contenthash: encodeCall(resolverWrite.setContenthash, { node: NODE_BYTES, hash: new Uint8Array() }),
+	text: encodeCall(publicResolver.setText, { node: NODE_BYTES, key: 'description', value: '' }),
+	contenthash: encodeCall(publicResolver.setContenthash, { node: NODE_BYTES, hash: new Uint8Array() }),
 } as const
 
 function coinAddressProbe(coinType: bigint): Hex {
@@ -174,8 +174,7 @@ test('the expiry boundary puts a name in its grace period', async () => {
 	assert.equal(result.value.ownership.owner, OWNER)
 })
 
-// At the boundary the contract's answer, the whole grace period, and the expiry arithmetic are the same number, so a fixture there cannot tell which one the read layer took.
-// Ten days into the window the three differ, and only the contract's own answer matches what the panel renders.
+// At the boundary the contract's answer, the whole grace period.
 test('the remaining grace window is the renewal contract answer rather than the whole period or the expiry arithmetic', async () => {
 	const tenDaysIn = EXPIRY + 10n * SECONDS_PER_DAY
 	const { client } = createFakeClient({ ...ACTIVE_UNWRAPPED, [CALLS.remainingGrace]: uintAnswer(GRACE_PERIOD - 10n * SECONDS_PER_DAY) }, withBlock(tenDaysIn))
@@ -186,8 +185,7 @@ test('the remaining grace window is the renewal contract answer rather than the 
 	assert.equal(result.value.remainingGracePeriodSeconds, GRACE_PERIOD - 10n * SECONDS_PER_DAY)
 })
 
-// The deployed contract answers one second below this arithmetic: its `bonusPeriod` is 5356801 s while the premigration added 5356800 s to a reserved name's ENSv2 expiry, so the grace window it measures starts a second earlier than `nameExpires` (docs/RESEARCH.md, section 12.1).
-// The one-second contract grace answer is the whole allowance, and without it every name inside its grace window would be refused as unclassifiable.
+// The deployed contract answers one second below this arithmetic.
 test('a contract grace answer one second short of the expiry arithmetic is the premigration offset rather than a disagreement', async () => {
 	const tenDaysIn = EXPIRY + 10n * SECONDS_PER_DAY
 	const offsetAnswer = GRACE_PERIOD - 10n * SECONDS_PER_DAY - 1n
@@ -229,8 +227,7 @@ test('a remaining grace window the expiry arithmetic and the contract disagree o
 	})
 })
 
-// The renewer's remaining-grace answer is compared with the expiry arithmetic only inside the grace window: docs/RESEARCH.md records that call inside the window in section 12.1, and outside it in section 2 (an active name) and section 2.3 (the two non-grace states).
-// Outside the grace window the expiry has already decided the state, so a contract answer the arithmetic does not share is not a disagreement to report: reporting one would turn every such name into `unsupported`.
+// The renewer's remaining-grace answer is compared with the expiry arithmetic only inside the grace window.
 test('a contract grace answer outside the grace window is not a disagreement', async () => {
 	const active = createFakeClient({ ...ACTIVE_UNWRAPPED, [CALLS.remainingGrace]: uintAnswer(GRACE_PERIOD) })
 	const activeResult = await readEthStatus('vitalik.eth', 31_536_000n, active.client)
@@ -293,8 +290,7 @@ test('a renewability answer that disagrees with the expiry is reported as unsupp
 	assert.equal(result.ok === false ? result.error.kind : null, 'unsupported')
 })
 
-// `nameExpires` and `expiresAt` are chain answers, and the panels print them as dates: an answer past the last year a display can print fails the read it arrived in, so the failure reaches a panel through the normal error channel instead of throwing inside a render.
-// The same bound applies to both systems, and the boundary second itself is still an ordinary expiry.
+// `nameExpires` and `expiresAt` are chain answers, and the panels print them as dates.
 test('an expiry that is not a timestamp this app can print is a typed read error', async () => {
 	const gweiId = BigInt(namehash('ens.gwei'))
 	for (const expiry of [MAX_TIMESTAMP_SECONDS + 1n, BigInt(Number.MAX_SAFE_INTEGER) + 1n, 2n ** 200n]) {
@@ -304,7 +300,7 @@ test('an expiry that is not a timestamp this app can print is a typed read error
 		assert.equal(ethResult.ok === false ? ethResult.error.kind : null, 'transport')
 
 		const gwei = createFakeClient({
-			[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.expiresAt, gweiId))]: uintAnswer(expiry),
+			[callKey(GWEI_NAME_NFT, encodeCall(nameNft.expiresAt, gweiId))]: uintAnswer(expiry),
 		})
 		const gweiResult = await readGweiStatus('ens.gwei', gwei.client)
 		assert.equal(gweiResult.ok, false, `expected ${expiry.toString()} to be refused`)
@@ -345,18 +341,18 @@ test('the .eth reader refuses a .gwei name, a subname and another TLD', async ()
 // Every answer a `.eth` name's curated records need, so one test can move a single field into a failure without scripting the other eleven again.
 function ethRecordAnswers(): Record<string, Answer> {
 	const answers: Record<string, Answer> = {
-		[callKey(RESOLVER, encodeCall(resolverRecordRead.addr, NODE_BYTES))]: addressAnswer(OWNER),
+		[callKey(RESOLVER, encodeCall(publicResolver.addr, NODE_BYTES))]: addressAnswer(OWNER),
 		[callKey(RESOLVER, encodeCall(resolverAddrCoin.addr, { node: NODE_BYTES, coinType: 0n }))]: dynamicAnswer(hexToBytes(BTC_BYTES)),
 		[callKey(RESOLVER, encodeCall(resolverAddrCoin.addr, { node: NODE_BYTES, coinType: 2n }))]: dynamicAnswer(new Uint8Array()),
 		[callKey(RESOLVER, encodeCall(resolverAddrCoin.addr, { node: NODE_BYTES, coinType: 3n }))]: dynamicAnswer(new Uint8Array()),
 		[callKey(RESOLVER, encodeCall(resolverAddrCoin.addr, { node: NODE_BYTES, coinType: 501n }))]: dynamicAnswer(new Uint8Array()),
-		[callKey(RESOLVER, encodeCall(resolverRecordRead.contenthash, NODE_BYTES))]: dynamicAnswer(hexToBytes(CONTENTHASH)),
+		[callKey(RESOLVER, encodeCall(publicResolver.contenthash, NODE_BYTES))]: dynamicAnswer(hexToBytes(CONTENTHASH)),
 	}
 	for (const key of ['description', 'url', 'email', 'com.twitter', 'com.github', 'avatar']) {
-		answers[callKey(RESOLVER, encodeCall(resolverRecordRead.text, { node: NODE_BYTES, key }))] = textAnswer(key === 'url' ? 'https://example.com' : '')
+		answers[callKey(RESOLVER, encodeCall(publicResolver.text, { node: NODE_BYTES, key }))] = textAnswer(key === 'url' ? 'https://example.com' : '')
 	}
 
-	answers[callKey(RESOLVER, encodeCall(resolverRecordRead.text, { node: NODE_BYTES, key: 'com.discord' }))] = textAnswer('alice')
+	answers[callKey(RESOLVER, encodeCall(publicResolver.text, { node: NODE_BYTES, key: 'com.discord' }))] = textAnswer('alice')
 	return answers
 }
 
@@ -373,7 +369,7 @@ test('a record read asks the store it was given and never the .eth TLD resolver'
 	const byKey = new Map(entries.map((entry) => [recordFieldKey(entry.field), entry]))
 	assert.equal(byKey.get('address:60')?.fetched, OWNER)
 	assert.equal(byKey.get('address:0')?.fetched, BTC_ADDRESS_TEXT)
-	// The Litecoin row read empty and is listed holding nothing, because the row is the form's and the answer only fills it: a row that appeared with its value would be the layout moving as the read landed.
+	// The Litecoin row read empty and is listed holding nothing.
 	assert.deepEqual(result.value.values.find((read) => recordFieldKey(read.field) === 'address:2'), { field: { kind: 'address', coinType: 2n }, value: '' })
 	assert.deepEqual(byKey.get('address:2'), { field: { kind: 'address', coinType: 2n }, fetched: '', draft: '' })
 	assert.equal(byKey.get('text:url')?.fetched, 'https://example.com')
@@ -385,15 +381,15 @@ test('a record read asks the store it was given and never the .eth TLD resolver'
 // Every answer a `.gwei` name's curated records need, and the token holder that the ETH answer is judged against.
 function gweiRecordAnswers(owner: Address, ethAddress: Address | null): Record<string, Answer> {
 	const answers: Record<string, Answer> = {
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.ownerOf, GWEI_TOKEN_ID))]: addressAnswer(owner),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiAddrCoinRead.addr, { id: GWEI_TOKEN_ID, coinType: COIN_ETH }))]: dynamicAnswer(ethAddress === null ? new Uint8Array() : hexToBytes(ethAddress)),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiRecordRead.contenthash, GWEI_TOKEN_ID))]: dynamicAnswer(new Uint8Array()),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.ownerOf, GWEI_TOKEN_ID))]: addressAnswer(owner),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.addr, { id: GWEI_TOKEN_ID, coinType: COIN_ETH }))]: dynamicAnswer(ethAddress === null ? new Uint8Array() : hexToBytes(ethAddress)),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.contenthash, GWEI_TOKEN_ID))]: dynamicAnswer(new Uint8Array()),
 	}
 	for (const coinType of [0n, 2n, 3n, 501n]) {
-		answers[callKey(GWEI_NAME_NFT, encodeCall(gweiAddrCoinRead.addr, { id: GWEI_TOKEN_ID, coinType }))] = dynamicAnswer(new Uint8Array())
+		answers[callKey(GWEI_NAME_NFT, encodeCall(nameNft.addr, { id: GWEI_TOKEN_ID, coinType }))] = dynamicAnswer(new Uint8Array())
 	}
 	for (const key of ['description', 'url', 'email', 'com.twitter', 'com.github', 'avatar']) {
-		answers[callKey(GWEI_NAME_NFT, encodeCall(gweiRecordRead.text, { id: GWEI_TOKEN_ID, key }))] = textAnswer('')
+		answers[callKey(GWEI_NAME_NFT, encodeCall(nameNft.text, { id: GWEI_TOKEN_ID, key }))] = textAnswer('')
 	}
 	return answers
 }
@@ -402,14 +398,14 @@ function gweiEthValue(values: readonly { readonly field: RecordField; readonly v
 	return values.find((read) => recordFieldKey(read.field) === 'address:60')?.value
 }
 
-// The `.gwei` ETH getter falls back to the token owner, so the read asks the holder once and shows an answer equal to it as an unset record rather than as a value the name holds (docs/RESEARCH.md, section 13.2).
+// The `.gwei` ETH getter falls back to the token owner.
 test('a .gwei ETH address that reads back as the token owner is read as unset', async () => {
 	const { client, log } = createFakeClient(gweiRecordAnswers(OWNER, OWNER))
 	const result = await readRecords(GWEI_STORE, client)
 	assert.ok(result.ok)
 	assert.equal(gweiEthValue(result.value.values), '')
 	// One holder read, and no read outside the contract that holds the name.
-	const ownerOf = encodeCall(gweiNameNft.ownerOf, GWEI_TOKEN_ID).slice(0, 10)
+	const ownerOf = encodeCall(nameNft.ownerOf, GWEI_TOKEN_ID).slice(0, 10)
 	assert.equal(log.filter((request) => request.data.slice(0, 10) === ownerOf).length, 1)
 	assert.ok(log.every((request) => request.to === GWEI_NAME_NFT))
 	// An empty draft against an empty fetched value is no change, so the row is never written back.
@@ -425,7 +421,7 @@ test('a .gwei ETH address that differs from the token owner stays the record val
 
 // A name that was never registered has no minted token to ask, so `ownerOf` reverts there and the read still answers what the getter said.
 test('a .gwei name whose owner cannot be read still reads its records', async () => {
-	const answers: Record<string, Answer> = { ...gweiRecordAnswers(OWNER, WALLET), [callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.ownerOf, GWEI_TOKEN_ID))]: 'revert' }
+	const answers: Record<string, Answer> = { ...gweiRecordAnswers(OWNER, WALLET), [callKey(GWEI_NAME_NFT, encodeCall(nameNft.ownerOf, GWEI_TOKEN_ID))]: 'revert' }
 	const { client } = createFakeClient(answers)
 	const result = await readRecords(GWEI_STORE, client)
 	assert.ok(result.ok)
@@ -469,16 +465,16 @@ test('a name with no resolver holds no record to read', async () => {
 	assert.equal(log.length, 0)
 })
 
-// A resolver answers its record getters to every caller, so a getter that reverts is not a name that holds no record: the contract at the name's resolver is not one this app can drive, and one sentence states that rather than rows of unset records.
+// A resolver answers its record getters to every caller, so a getter that reverts is not a name that holds no record.
 const UNKNOWN_RESOLVER_ANSWER = { ok: false, error: { kind: 'unsupported', what: 'Unknown resolver configured.' } }
 
 test('an .eth record getter that reverts means the resolver cannot be driven', async () => {
-	const { client } = createFakeClient({ ...ethRecordAnswers(), [callKey(RESOLVER, encodeCall(resolverRecordRead.text, { node: NODE_BYTES, key: 'description' }))]: 'revert' })
+	const { client } = createFakeClient({ ...ethRecordAnswers(), [callKey(RESOLVER, encodeCall(publicResolver.text, { node: NODE_BYTES, key: 'description' }))]: 'revert' })
 	const result = await readRecords(ETH_STORE, client)
 	assert.deepEqual(result, UNKNOWN_RESOLVER_ANSWER)
 })
 
-// A contract that is no resolver answers every call with empty bytes rather than reverting — an address with no code answers that way — so the answers are read from the fields the read itself asks for and none of them is the output its function declares.
+// A contract that is no resolver answers every call with empty bytes rather than reverting.
 test('an .eth resolver whose getters answer bytes they do not declare cannot be driven', async () => {
 	const answers: Record<string, Answer> = {}
 	for (const field of curatedRecordFields()) {
@@ -491,7 +487,7 @@ test('an .eth resolver whose getters answer bytes they do not declare cannot be 
 	assert.ok(log.every((request) => request.to === RESOLVER))
 })
 
-// The two facts the classification keeps apart: the same resolver answers every record getter and refuses the setter dry run, which is a refusal of this account rather than a resolver that cannot be driven.
+// The two facts the classification keeps apart: the same resolver answers every record getter and refuses the setter dry run.
 test('an .eth resolver that answers every record getter and refuses the setter is a permission refusal', async () => {
 	const { client } = createFakeClient({ ...ethRecordAnswers(), [CALLS.writeTest]: 'revert' })
 
@@ -502,33 +498,33 @@ test('an .eth resolver that answers every record getter and refuses the setter i
 	assert.deepEqual(permission, { ok: true, value: { permission: 'no-permission', store: ETH_STORE, reason: 'not-writable' } })
 })
 
-// A fault that is not the chain's answer is not an unknown resolver: the read fails with the sentence the adapter raised, so a timeout or a provider that never replied is never reported as a name's configuration.
+// A fault that is not the chain's answer is not an unknown resolver.
 test('a transport fault during a record read is the failure it is, not an unknown resolver', async () => {
 	const client = failingClient(new RpcTransportError('the wallet went away'))
 	assert.deepEqual(await readRecords(ETH_STORE, client), { ok: false, error: { kind: 'transport', message: 'the wallet went away' } })
 })
 
-// The `.gwei` store answers at `NameNFT` itself, which holds its own records: a revert there is a failed read with its reason, and the classification is the `.eth` resolver's alone.
+// The `.gwei` store answers at `NameNFT` itself, which holds its own records.
 test('a .gwei record getter that reverts is a failed read with its reason', async () => {
-	const answers: Record<string, Answer> = { ...gweiRecordAnswers(OWNER, WALLET), [callKey(GWEI_NAME_NFT, encodeCall(gweiRecordRead.text, { id: GWEI_TOKEN_ID, key: 'description' }))]: 'revert' }
+	const answers: Record<string, Answer> = { ...gweiRecordAnswers(OWNER, WALLET), [callKey(GWEI_NAME_NFT, encodeCall(nameNft.text, { id: GWEI_TOKEN_ID, key: 'description' }))]: 'revert' }
 	const { client } = createFakeClient(answers)
 	const result = await readRecords(GWEI_STORE, client)
 	assert.equal(result.ok, false)
 	assert.equal(result.ok === false ? result.error.kind : null, 'reverted')
 })
 
-// The sentence the read raises when a record getter answers bytes its function does not declare, written here as the panel receives it because `ens/reads.ts` keeps it module-private.
+// The sentence the read raises when a record getter answers bytes its function does not declare.
 const RECORD_NOT_READABLE_TEXT = `did not come back from your wallet as a value this app can read, so the records for this name cannot be shown. ${TRY_AGAIN_TEXT}`
 
-// Bytes the decoder cannot read are a record this app cannot interpret, so the read names the record that did not come back rather than reporting a reason no node gave: only the `.gwei` branch reaches that sentence, because an `.eth` getter's undecodable answer makes the resolver one this app cannot drive.
+// Bytes the decoder cannot read are a record this app cannot interpret.
 test('a .gwei record answer the decoder cannot read names the record that did not come back', async () => {
-	const answers: Record<string, Answer> = { ...gweiRecordAnswers(OWNER, null), [callKey(GWEI_NAME_NFT, encodeCall(gweiRecordRead.text, { id: GWEI_TOKEN_ID, key: 'description' }))]: '0x12' }
+	const answers: Record<string, Answer> = { ...gweiRecordAnswers(OWNER, null), [callKey(GWEI_NAME_NFT, encodeCall(nameNft.text, { id: GWEI_TOKEN_ID, key: 'description' }))]: '0x12' }
 	const { client } = createFakeClient(answers)
 	const result = await readRecords(GWEI_STORE, client)
 	assert.deepEqual(result, { ok: false, error: { kind: 'transport', message: `The description text record ${RECORD_NOT_READABLE_TEXT}` } })
 })
 
-// The registry records the wrapper itself for a wrapped name, so the wrapper's own holder is the only account the panel can name: an unwrapped name's registry owner is that account already, and a second read for it would ask the chain a question it has answered.
+// The registry records the wrapper itself for a wrapped name.
 test('a wrapped node reads the wrapper holder and an unwrapped node reads no holder', async () => {
 	const wrapped = createFakeClient({
 		...ACTIVE_UNWRAPPED,
@@ -548,7 +544,7 @@ test('a wrapped node reads the wrapper holder and an unwrapped node reads no hol
 	assert.ok(unwrapped.log.every((request) => request.to === REGISTRY))
 })
 
-// The registry's answer for a wrapped name is the wrapper contract, which is no account to name: a wrapper that reports no holder leaves the effective owner undetermined rather than standing its own address in for one.
+// The registry's answer for a wrapped name is the wrapper contract.
 test('a wrapped node whose wrapper reports no holder has no owner to name', async () => {
 	const { client } = createFakeClient({
 		...ACTIVE_UNWRAPPED,
@@ -561,7 +557,7 @@ test('a wrapped node whose wrapper reports no holder has no owner to name', asyn
 	})
 })
 
-// Bytes the decoder cannot read name no holder either, and the panel's sentence for an undetermined owner is the one that applies: failing the whole read would turn a fact it can state into a transport-shaped error.
+// Bytes the decoder cannot read name no holder either, and the panel's sentence for an undetermined owner is the one that applies.
 test('a wrapped node whose wrapper answer cannot be decoded has no owner to name', async () => {
 	const { client } = createFakeClient({
 		...ACTIVE_UNWRAPPED,
@@ -593,7 +589,7 @@ test('a dry run that reverts means no permission, not an error', async () => {
 	assert.deepEqual(result, { ok: true, value: { permission: 'no-permission', store: ETH_STORE, reason: 'not-writable' } })
 })
 
-// A resolver authorises per node but each setter is its own function, so a text write it accepts says nothing about the address or the content hash: the form is offered only when every setter class it saves was dry-run and accepted.
+// A resolver authorises per node but each setter is its own function.
 test('the permission dry-runs one setter for each field class the form saves', async () => {
 	const fields: readonly RecordField[] = [
 		{ kind: 'address', coinType: COIN_ETH },
@@ -655,8 +651,8 @@ test('a node without a resolver cannot be written', async () => {
 
 test('the .gwei token owner may write its records', async () => {
 	const { client, log } = createFakeClient({
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.expiresAt, GWEI_TOKEN_ID))]: uintAnswer(EXPIRY),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.ownerOf, GWEI_TOKEN_ID))]: addressAnswer(WALLET),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.expiresAt, GWEI_TOKEN_ID))]: uintAnswer(EXPIRY),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.ownerOf, GWEI_TOKEN_ID))]: addressAnswer(WALLET),
 	})
 
 	const result = await readWritePermission(GWEI_STORE, WALLET, [{ kind: 'text', key: 'description' }], client)
@@ -666,12 +662,11 @@ test('the .gwei token owner may write its records', async () => {
 	assert.ok(log.every((request) => request.to === GWEI_NAME_NFT && request.from === undefined))
 })
 
-// `NameNFT` has no operator path, so an ERC-721 approval or an operator grant is not a permission to write: the owner is the only account every setter accepts.
-// The refusal carries the holder this read already answered, because the panel's remedy is to connect that account and nothing above this module knows which one it is.
+// The refusal carries the holder this read already answered.
 test('an account the token is approved to has no permission to write a .gwei name, and the refusal names the holder', async () => {
 	const { client, log } = createFakeClient({
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.expiresAt, GWEI_TOKEN_ID))]: uintAnswer(EXPIRY),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.ownerOf, GWEI_TOKEN_ID))]: addressAnswer(OWNER),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.expiresAt, GWEI_TOKEN_ID))]: uintAnswer(EXPIRY),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.ownerOf, GWEI_TOKEN_ID))]: addressAnswer(OWNER),
 	})
 
 	const result = await readWritePermission(GWEI_STORE, WALLET, [{ kind: 'text', key: 'description' }], client)
@@ -679,22 +674,21 @@ test('an account the token is approved to has no permission to write a .gwei nam
 	assert.ok(log.every((request) => request.from === undefined))
 })
 
-// The zero address is `ownerOf`'s answer for a token no account holds, so the refusal carries no account to name rather than an address the panel would print as a holder.
+// The zero address is `ownerOf`'s answer for a token no account holds.
 test('a .gwei not-owner refusal carries no owner when the token answers the zero address', async () => {
 	const { client } = createFakeClient({
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.expiresAt, GWEI_TOKEN_ID))]: uintAnswer(EXPIRY),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.ownerOf, GWEI_TOKEN_ID))]: addressAnswer(ZERO_ADDRESS),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.expiresAt, GWEI_TOKEN_ID))]: uintAnswer(EXPIRY),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.ownerOf, GWEI_TOKEN_ID))]: addressAnswer(ZERO_ADDRESS),
 	})
 
 	const result = await readWritePermission(GWEI_STORE, WALLET, [], client)
 	assert.deepEqual(result, { ok: true, value: { permission: 'no-permission', store: GWEI_STORE, reason: 'not-owner', owner: null } })
 })
 
-// Every `.gwei` setter reverts `Expired()` once the name is inactive, grace included, so a name inside its grace window is refused here rather than by a transaction: the renewal panel may still renew it.
-// The holder is not read at all, because the expiry has already refused the write.
+// Every `.gwei` setter reverts `Expired()` once the name is inactive, grace included.
 test('a .gwei name inside its grace window refuses the write as expired', async () => {
 	const { client, log } = createFakeClient({
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.expiresAt, GWEI_TOKEN_ID))]: uintAnswer(EXPIRY),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.expiresAt, GWEI_TOKEN_ID))]: uintAnswer(EXPIRY),
 	}, withBlock(EXPIRY + 1_000_000n))
 
 	const result = await readWritePermission(GWEI_STORE, WALLET, [{ kind: 'text', key: 'description' }], client)
@@ -704,8 +698,8 @@ test('a .gwei name inside its grace window refuses the write as expired', async 
 
 test('a .gwei name past its grace window refuses the write as expired even for its holder', async () => {
 	const { client } = createFakeClient({
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.expiresAt, GWEI_TOKEN_ID))]: uintAnswer(EXPIRY),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.ownerOf, GWEI_TOKEN_ID))]: addressAnswer(WALLET),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.expiresAt, GWEI_TOKEN_ID))]: uintAnswer(EXPIRY),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.ownerOf, GWEI_TOKEN_ID))]: addressAnswer(WALLET),
 	}, withBlock(EXPIRY + GWEI_GRACE_PERIOD))
 
 	const result = await readWritePermission(GWEI_STORE, WALLET, [], client)
@@ -714,7 +708,7 @@ test('a .gwei name past its grace window refuses the write as expired even for i
 
 test('a .gwei expiry that cannot be read fails the permission read rather than refusing the write', async () => {
 	const { client } = createFakeClient({
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.expiresAt, GWEI_TOKEN_ID))]: 'revert',
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.expiresAt, GWEI_TOKEN_ID))]: 'revert',
 	})
 
 	const result = await readWritePermission(GWEI_STORE, WALLET, [], client)
@@ -754,9 +748,9 @@ test('a transport failure is an error value with its message', async () => {
 test('the .gwei reader prices the label by its byte length and reads the holder', async () => {
 	const gweiId = BigInt(namehash('ens.gwei'))
 	const { client } = createFakeClient({
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.expiresAt, gweiId))]: uintAnswer(EXPIRY),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.getFee, 3n))]: uintAnswer(50_000_000_000_000_000n),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.ownerOf, gweiId))]: addressAnswer(OWNER),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.expiresAt, gweiId))]: uintAnswer(EXPIRY),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.getFee, 3n))]: uintAnswer(50_000_000_000_000_000n),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.ownerOf, gweiId))]: addressAnswer(OWNER),
 	})
 	const result = await readGweiStatus('ens.gwei', client)
 	assert.ok(result.ok)
@@ -775,9 +769,9 @@ test('the .gwei reader prices the label by its byte length and reads the holder'
 test('a .gwei name inside its grace window reports the grace left and no time before its expiry', async () => {
 	const gweiId = BigInt(namehash('ens.gwei'))
 	const { client } = createFakeClient({
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.expiresAt, gweiId))]: uintAnswer(EXPIRY),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.getFee, 3n))]: uintAnswer(50_000_000_000_000_000n),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.ownerOf, gweiId))]: addressAnswer(OWNER),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.expiresAt, gweiId))]: uintAnswer(EXPIRY),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.getFee, 3n))]: uintAnswer(50_000_000_000_000_000n),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.ownerOf, gweiId))]: addressAnswer(OWNER),
 	}, withBlock(EXPIRY + 1_000_000n))
 	const result = await readGweiStatus('ens.gwei', client)
 	assert.ok(result.ok)
@@ -790,8 +784,8 @@ test('a .gwei name inside its grace window reports the grace left and no time be
 test('a .gwei name that was never registered costs the fee of its label and reads no holder', async () => {
 	const gweiId = BigInt(namehash('a.gwei'))
 	const { client, log } = createFakeClient({
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.expiresAt, gweiId))]: uintAnswer(0n),
-		[callKey(GWEI_NAME_NFT, encodeCall(gweiNameNft.getFee, 1n))]: uintAnswer(500_000_000_000_000_000n),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.expiresAt, gweiId))]: uintAnswer(0n),
+		[callKey(GWEI_NAME_NFT, encodeCall(nameNft.getFee, 1n))]: uintAnswer(500_000_000_000_000_000n),
 	})
 	const result = await readGweiStatus('a.gwei', client)
 	assert.ok(result.ok)
@@ -808,7 +802,7 @@ test('the .gwei reader refuses an .eth name', async () => {
 	assert.equal(result.ok === false ? result.error.kind : null, 'input')
 })
 
-// The migration check: one read of ENSv2's `.eth` registry, keyed by the name's labelhash, classified into the three statuses and into the one statement that never breaks a name — every failure is `unknown`, which refuses nothing.
+// The migration check: one read of ENSv2's `.eth` registry, keyed by the name's labelhash.
 const MIGRATION_LABEL = 'alice'
 const MIGRATION_ID = BigInt(labelhash(MIGRATION_LABEL))
 const MIGRATION_CALL = callKey(ENS_V2_ETH_REGISTRY, encodeCall(ensV2Registry.getStatus, MIGRATION_ID))
@@ -834,7 +828,7 @@ test('the migration check reads the ENSv2 registry at the labelhash id the name 
 	assert.equal(log[0]?.data, encodeCall(ensV2Registry.getStatus, MIGRATION_ID))
 })
 
-test('a name registered in ENSv2 is refused in one sentence naming the migration and the two systems this tool reads', async () => {
+test('a name registered in ENSv2 is refused with a message naming the migration and the two systems this tool reads', async () => {
 	const { client } = createFakeClient({ [MIGRATION_CALL]: uintAnswer(2n) })
 	assert.deepEqual(await ensV2MigrationRefusal('alice.eth', client), MIGRATED_REFUSAL)
 })
@@ -891,7 +885,7 @@ test('a .gwei name is never sent to the ENSv2 registry', async () => {
 	assert.equal(await ensV2MigrationRefusal('ens.gwei', client), null)
 })
 
-// A `.eth` subname is the other half of that refusal: the id the read keys on is a second-level name's labelhash, so a subname is refused locally rather than asked about under a label the registry does not hold.
+// A `.eth` subname is the other half of that refusal: the id the read keys on is a second-level name's labelhash.
 test('an .eth subname is never sent to the ENSv2 registry', async () => {
 	const { client, log } = createFakeClient({})
 	assert.deepEqual(await readEnsV2Migration('sub.alice.eth', client), { status: 'unknown', error: { kind: 'input', field: 'name', message: 'sub.alice.eth is not a second-level .eth name, so the ENSv2 registry is not read for it.' } })

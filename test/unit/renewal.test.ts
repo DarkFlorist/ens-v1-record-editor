@@ -22,7 +22,7 @@ const QUOTE_UNITS = 1_000_000n
 const BALANCE_UNITS = 20_000_000n
 const GWEI_FEE_WEI = 50_000_000_000_000_000n
 const LEAD_IN = 'Renewing a name is a two step process:'
-// The sentences the store writes for a read the page has not started: the Renew tab's own refusal for a box holding a name nothing has read, and its own ask for the box a wallet move emptied, because a name to renew and the account's primary name are two subjects rather than one.
+// The sentences the store writes for a read the page has not started.
 const NOT_READ = 'The name in the name box has not been read, so there is no renewal for it. Press Read above the tabs.'
 const ASK_FOR_A_NAME = 'Type the name you want to renew.'
 
@@ -79,12 +79,12 @@ function baseState(): State {
 	return { ...state, wallet: { status: 'connected', epoch: 4, account: WALLET, chainId: CHAIN_ID } }
 }
 
-// The panel as it stands while a round for the name is running, and as it stands once the round has answered: the two states the skeleton has to hold equal, built from the same name and period so nothing but the read differs.
+// The panel as it stands while a round for the name is running.
 function panelState(name: string, read: RenewalRead): State {
 	const state = baseState()
 	return {
 		...state,
-		nameEntry: { draft: name, error: null, filled: null, submitted: name },
+		nameEntry: { draft: name, error: null, submitted: name },
 		renewal: { ...state.renewal, subject: { name, system: name.endsWith('.gwei') ? 'gwei' : 'eth' }, read, yearsDraft: '1', years: 1, durationSeconds: ONE_YEAR },
 	}
 }
@@ -125,8 +125,7 @@ function stepButtons(tree: ReturnType<typeof viewRenewal>): readonly { readonly 
 		.map((element) => ({ text: inlineText(element), disabled: attributeOf(element, 'disabled') === true }))
 }
 
-// The elements the panel renders are the same while the round runs and after the answer lands, so nothing on the page is inserted, removed or moved when data arrives.
-// The comparison is the depth-first tag sequence with the spinners elided, plus every control's tag, `id` and `type`; text, a slot's child, `disabled` and the attributes carrying a datum are what may change.
+// The comparison is the depth-first tag sequence with the spinners elided, plus every control's tag, `id` and `type`.
 test('the .eth panel renders one skeleton while the read runs and after it lands', () => {
 	const loading = viewRenewal(ETH_LOADING, actions)
 	const loaded = viewRenewal(ETH_LOADED, actions)
@@ -147,8 +146,7 @@ test('the .gwei panel renders one skeleton while the read runs and after it land
 	assert.equal(elementsWhere(loaded, 'role', 'img').length, 0, 'the landed panel holds none')
 })
 
-// A read the page has not started is a state the page reaches: a wallet move drops a round while the flow it superseded keeps the tab area on the page.
-// It renders the same body and marks no wait in any slot, because nothing is outstanding for a read that never started, and it states the store's own wording for the name the page does not hold, because a disabled control carries visible text saying why (docs/STYLE.md, section 9.7).
+// It renders the same body and marks no wait in any slot, because nothing is outstanding for a read that never started.
 test('a panel whose read never started renders the body with no mark in any slot and the sentence for the name', () => {
 	for (const [name, loadingState, marks] of [['alice.eth', ETH_LOADING, 7], ['alice.gwei', GWEI_LOADING, 6]] as const) {
 		const idle = panelState(name, { status: 'idle' })
@@ -163,11 +161,11 @@ test('a panel whose read never started renders the body with no mark in any slot
 	}
 })
 
-// The box a wallet move emptied asks for the name to renew, in the Renew tab's own words: the Reverse tab's sentence asks for the account's primary name, which is a different subject on a different tab.
+// The box a wallet move emptied asks for the name to renew, in the Renew tab's own words.
 test('a panel whose emptied box reached it states the Renew tab\'s own ask for a name', () => {
 	for (const name of ['alice.eth', 'alice.gwei'] as const) {
 		const state = panelState(name, { status: 'idle' })
-		const emptied: State = { ...state, nameEntry: { draft: '', error: null, filled: null, submitted: null } }
+		const emptied: State = { ...state, nameEntry: { draft: '', error: null, submitted: null } }
 		const tree = viewRenewal(emptied, actions)
 		const region = elementsWhere(tree, 'class', 'status')[0]
 
@@ -178,7 +176,7 @@ test('a panel whose emptied box reached it states the Renew tab\'s own ask for a
 	}
 })
 
-// A refused decision is a landing like any other for the amount an approval withdraws: the read priced this name at the period in the field, so a balance short of the price empties the block's figures and leaves the amount stated beside the disabled control, rather than taking the item's sentence and its line with it.
+// A refused decision is a landing like any other for the amount an approval withdraws.
 test('a refused .eth decision states the quoted amount the approval would withdraw', () => {
 	const tree = viewRenewal(ETH_REFUSED, actions)
 	const [approve, renew] = itemTexts(tree)
@@ -189,13 +187,12 @@ test('a refused .eth decision states the quoted amount the approval would withdr
 		{ text: 'Approve', disabled: true },
 		{ text: 'Renew', disabled: true },
 	], 'a refused decision disables both controls')
-	// The figures the refusal is about leave the block, and the refusal sentence stands at its foot: the movement the list records, with the amount line keeping what it states.
+	// The figures the refusal is about leave the block, and the refusal sentence stands at its foot.
 	assert.ok(!inlineText(tree).includes('Total: '), 'a refused decision states no total')
 	assert.ok(inlineText(tree).includes('Your wallet holds less USDC than this renewal costs'), 'the refusal sentence stands where the block states its figures')
 })
 
-// The list's count is the name's own system, settled at the submit: an `.eth` renewal approves and then renews, and a `.gwei` one pays in a single batch, so the second list has one item and no lead-in.
-// The count is the same while the round runs and after it lands, which is why the reader never sees the list change shape under the answer.
+// The list's count is the name's own system, settled at the submit.
 test('the step list is decided by the name and not by the answer', () => {
 	const ethLoading = viewRenewal(ETH_LOADING, actions)
 	const ethLoaded = viewRenewal(ETH_LOADED, actions)
@@ -211,13 +208,13 @@ test('the step list is decided by the name and not by the answer', () => {
 	assert.ok(!inlineText(gweiLoading).includes(LEAD_IN), 'a one-item list carries no lead-in')
 	assert.deepEqual(itemTexts(ethLoading), ['Approve ENS to withdraw .', 'Renew the name for 1 year.'], 'the wait sits between the label and the full stop, and carries no text of its own')
 	assert.deepEqual(itemTexts(ethLoaded), ['Approve ENS to withdraw 1 USDC.', 'Renew the name for 1 year.'])
-	// The approval's amount is a labelled line, so a read the page never started states no sentence around it: the item is its control alone rather than a label and a full stop around nothing.
+	// The approval's amount is a labelled line, so a read the page never started states no sentence around it.
 	const ethIdle = viewRenewal(panelState('alice.eth', { status: 'idle' }), actions)
 	assert.deepEqual(itemTexts(ethIdle), ['Approve', 'Renew the name for 1 year.'])
 	assert.equal(elementsWhere(ethIdle, 'role', 'img').length, 0, 'the idle panel marks no wait')
 })
 
-// No control may send before the read answers: a decision the panel does not have yet refuses every step, so the controls are on the page disabled rather than absent.
+// No control may send before the read answers: a decision the panel does not have yet refuses every step.
 test('both step controls are on the page and disabled while the read runs', () => {
 	assert.deepEqual(stepButtons(viewRenewal(ETH_LOADING, actions)), [
 		{ text: 'Approve', disabled: true },
@@ -229,7 +226,7 @@ test('both step controls are on the page and disabled while the read runs', () =
 	])
 })
 
-// The region is the wait while the round runs and the state sentence once it lands, in one element: the landing replaces the mark rather than adding a line beside it.
+// The region is the wait while the round runs and the state sentence once it lands, in one element.
 test('the region holds the mark while the round runs and the state sentence after', () => {
 	const region = elementsWhere(viewRenewal(ETH_LOADING, actions), 'class', 'status')[0]
 	assert.ok(region !== undefined)

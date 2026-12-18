@@ -5,8 +5,8 @@ import { ensV2MigrationRefusalText } from '../ens/reads.js'
 import type { EthNameStatus, EthRenewalQuote, EthWritePermission, GweiNameStatus, GweiWritePermission, InactiveNameState, InheritedResolver, NodeOwnership, PrimaryName, PrimaryNameSystem, PrimaryTarget, UsdcSnapshot } from '../ens/reads.js'
 import { parseName } from '../ens/names.js'
 import type { NameError, Namehash, ParsedName, Tld } from '../ens/names.js'
-import { createRecordEntries, ETH_ADDRESS_RECORD_PHRASE, parseRecordFieldKey, recordFieldKey, recordFieldPhrase } from '../ens/records.js'
-import type { RecordEntry, RecordField, RecordFieldKey, RecordRead } from '../ens/records.js'
+import { createRecordEntries, ETH_ADDRESS_RECORD_PHRASE, recordFieldKey } from '../ens/records.js'
+import type { RecordEntry, RecordField, RecordRead } from '../ens/records.js'
 import type { RecordStore } from '../ens/record-store.js'
 import type { Result } from '../result.js'
 import { approveRequirement, gweiRenewalTerms, planEthRenewal, planGweiRenewal, renewalYearsFromDraft, SECONDS_PER_RENEWAL_YEAR } from '../tx/build.js'
@@ -62,7 +62,8 @@ export type RenewalState = {
 	readonly lastChange: RenewalStep | null
 }
 
-// The transactions an `.eth` renewal takes, in the order the chain imposes them: an approval of the quoted USDC and then the renewal that spends it. A `.gwei` renewal pays the wallet's own ETH in one batch, so its list is the renewal alone.
+// The transactions an `.eth` renewal takes, in the order the chain imposes them: an approval of the quoted USDC and then the renewal that spends it.
+// A `.gwei` renewal pays the wallet's own ETH in one batch, so its list is the renewal alone.
 export const RENEWAL_STEPS = ['approve', 'renew'] as const
 
 export type RenewalStep = (typeof RENEWAL_STEPS)[number]
@@ -107,9 +108,6 @@ export type RecordsState = {
 	// The panel's own error channel, named as the renewal slice names its one: a field the parser refused, a row the form cannot express, and a refusal reached after the form was accepted all reach the panel here.
 	readonly draftError: AppError | null
 	readonly notice: string | null
-	// The records the save has still to write, in the order the diff produced them: its head is the record the queue is on, so the panel can name it while the transaction is in flight, and the tail is what a stopped queue never sent.
-	// The order comes from the form's own row order, so the same set of edits always produces the same sequence.
-	readonly saveOrder: readonly RecordFieldKey[]
 	readonly drafts: Readonly<Record<string, string>>
 	readonly customFields: readonly RecordField[]
 	readonly customTextKeyDraft: string
@@ -122,12 +120,8 @@ export type RecordsState = {
 // The wait a refusal states is true of both holds the slot has: a send in progress has not settled, and neither has one the page has stopped waiting on, so the one clause covers a `progressing` flow and a `stuck` one without naming a wait that has ended.
 export const SEND_SLOT_HELD_CLAUSE = 'while a send from this page has not settled'
 
-function readHeldRemedy(cause: string): string {
-	return `The read cannot start ${cause}.`
-}
-
-// The remedy for a sentence that may state either hold the slot has, written from the clause the read press's own sentence uses: a panel a stopped flow froze and the strip beside it name one wait, so neither can say a send is in progress while the other says it has not settled.
-export const SEND_SLOT_HELD_REMEDY = readHeldRemedy(SEND_SLOT_HELD_CLAUSE)
+// The remedy for a sentence that may state either hold the slot has, written from the clause the read press's own sentence uses: a panel a stopped flow froze and the transaction line that panel renders name one wait, so neither can say a send is in progress while the other says it has not settled.
+export const SEND_SLOT_HELD_REMEDY = `The read cannot start ${SEND_SLOT_HELD_CLAUSE}.`
 
 // The one place a sentence decides whether it may name a press, and which wait it states where it may not, written as the press it names: the page's only control a sentence sends the reader to is the name box's `Read`, and several sentences name it with a tail of their own.
 function readPressText(isSlotHeld: boolean, tail = ''): string {
@@ -154,14 +148,6 @@ export function recordEntriesWithDrafts(records: RecordsState): readonly RecordE
 		const draft = drafts[recordFieldKey(entry.field)]
 		return draft === undefined ? entry : { ...entry, draft }
 	})
-}
-
-// The record the queue is on, named as a phrase its sentences can use: a settlement's re-read leaves the panel holding no values, so the queue is the only thing that can still say which record a transaction was for.
-export function savingRecordPhrase(records: RecordsState): string | null {
-	const key = records.saveOrder[0]
-	if (key === undefined) return null
-	const field = parseRecordFieldKey(key)
-	return field === null ? null : recordFieldPhrase(field)
 }
 
 // What the shared entry names, decided once for every asker: the trim, the parse, and the narrowing to a system this app reads are the same three steps whichever tab is asking, so a change to normalisation or a fourth supported TLD is made here once, and each caller keeps its own refusal and its own routing of the answer.
@@ -196,8 +182,7 @@ function entryAgainstSubject(draft: string, subject: string): EntryAgainstSubjec
 }
 
 // The entry still names the subject by the page's own comparison (a draft spelled `Alice.ETH` names `alice.eth`), so a case or format difference is not a second name and the tab holding that subject may act on it.
-// The connect answer asks the same question of the name its lookup resolved, so this is exported rather than kept as a tab's private check: one comparison decides whether the box holds a name, whichever module asks.
-export function entryNamesSubject(state: State, subject: string): boolean {
+function entryNamesSubject(state: State, subject: string): boolean {
 	return entryAgainstSubject(state.nameEntry.draft, subject) === 'same'
 }
 
@@ -227,12 +212,11 @@ export type PrimaryRead =
 export type PrimaryWriteKind = PrimaryStep | 'clear'
 
 // `lastChange` records what the last write was for, because a settlement starts a re-read that replaces the panel's figures: the confirmation sentence has to be able to say which of the three writes landed.
-// `running` is the write in flight and is deliberately not the same field: it is set when a flow starts and cleared when the flow settles or a wallet move drops the read, so a field named for the last change can never decide which control says what is running.
+// It is also the write in flight while that flow holds the send slot, which is what `runningPrimaryWrite` below reads it for, so one field names both facts and no second record can disagree with the flow.
 export type PrimaryState = {
 	readonly epoch: number
 	readonly error: PrimaryRefusal | null
 	readonly lastChange: PrimaryWriteKind | null
-	readonly running: PrimaryWriteKind | null
 	readonly read: PrimaryRead
 }
 
@@ -288,16 +272,14 @@ export type TxState =
 	| { readonly status: 'failed'; readonly epoch: number; readonly flow: TxFlow; readonly hashes: readonly Hex[]; readonly error: AppError; readonly sentSteps: SentSteps; readonly failedStep: 'send-unreported'; readonly unreportedStep: TxStepRole | null }
 	| { readonly status: 'failed'; readonly epoch: number; readonly flow: TxFlow; readonly hashes: readonly Hex[]; readonly error: AppError; readonly sentSteps: SentSteps; readonly failedStep: Exclude<FailedStep, 'send-unreported'> }
 
-// The one send slot's three states, named for what a render may draw from them: `progressing` is a flow that can still move, while `stuck` is a flow the page is no longer progressing — the wallet never answered the confirmation prompt, or a wallet or chain move superseded the flow and its executor has not reported. No further step will be sent on the reader's behalf, and the page's copy offers a reload as the way forward.
+// The one send slot's three states, named for what a render may draw from them: `progressing` is a flow that can still move, while `stuck` is a flow the page is no longer progressing — the wallet never answered the confirmation prompt, or a wallet or chain move superseded the flow and its executor has not reported.
+// No further step will be sent on the reader's behalf, and the page's copy offers a reload as the way forward.
 // `free` is no flow at all, and every settled status is `free` because the slot is no longer held.
 export type SendSlotHold = 'free' | 'progressing' | 'stuck'
 
-// The one place that decides which statuses hold the slot and which of them can still progress, read by `isSendInFlight`, by the name box's mark and by the strip's sentence alike, so the disabled control, the mark and the words cannot disagree about the hold or claim a wait the page is not in.
+// The one place that decides which statuses hold the slot and which of them can still progress, read by `isSendInFlight` and by the name box's mark alike, so the disabled control and the mark cannot disagree about the hold or claim a wait the page is not in.
 // Every status is a case rather than a `default`, so a status added to `TxState` fails to compile here instead of answering `free` and quietly releasing a slot the page is waiting on.
 // `unanswered` is the one status with two holds in it, and the record decides which: a prompt the wallet has not answered is a flow the page has stopped driving, while a record that has grown past `stepsWhenPromptUnanswered` is a wallet that answered late and a flow waiting for that transaction's receipt, which settles on its own — the decision is made here alone, and `viewTxStatus` asks this function for it (`ui/tx-status.ts`).
-// A held slice never answers `free`, which is what the switch below decides status by status: the narrower overload states that fact for the type, so a caller that has already proved the slot is held can hand its hold to a sentence that cannot state one (`ui/tx-status.ts`).
-export function sendSlotHold(tx: HeldTx): Exclude<SendSlotHold, 'free'>
-export function sendSlotHold(tx: TxState): SendSlotHold
 export function sendSlotHold(tx: TxState): SendSlotHold {
 	switch (tx.status) {
 		case 'pending':
@@ -319,7 +301,7 @@ export function sendSlotHold(tx: TxState): SendSlotHold {
 }
 
 // A held slot refuses a new send, because the flow holding it may have a transaction waiting to be mined and a second send would be a second transaction under one intent.
-// Which statuses hold it is `sendSlotHold`'s answer and is not restated here: the predicate names them by subtraction, as the statuses that are neither `idle` nor settled, and the strip reads that subtraction (`ui/tabs.ts`), because the notice it renders once nothing holds the slot is a settlement's and a settlement is what the subtraction leaves.
+// Which statuses hold it is `sendSlotHold`'s answer and is not restated here: the predicate names them by subtraction, as the statuses that are neither `idle` nor settled.
 type HeldTx = Exclude<TxState, SettledTx | { readonly status: 'idle' }>
 
 export function isSendInFlight(tx: TxState): tx is HeldTx {
@@ -333,10 +315,10 @@ export function isSendProgressing(tx: TxState): boolean {
 	return sendSlotHold(tx) === 'progressing'
 }
 
-// The write in flight, which is the only thing a control may take its busy state from: the store records the write a click starts and clears it when the flow settles, and this asks whether a flow that can still move holds the send slot, so a settled or dropped write, and a write the page has stopped waiting on, can never leave a button saying it is running.
+// The write in flight, which is the only thing a control may take its busy state from: the press records the write it starts in `lastChange`, and this reads that record only while a flow that can still move holds the send slot, so a settled write, a dropped read and a write the page has stopped waiting on can never leave a button saying it is running.
+// `lastChange` outlives the flow because the confirmation sentence names the write that landed, which is why the gate is the send slot rather than the field alone; `runningRenewalStep` below asks the same two questions of the renewal slice's own record.
 export function runningPrimaryWrite(state: State): PrimaryWriteKind | null {
-	if (!isSendProgressing(state.tx) || state.tx.flow !== 'primary') return null
-	return state.primary.running
+	return isSendProgressing(state.tx) && state.tx.flow === 'primary' ? state.primary.lastChange : null
 }
 
 // The two renewal systems are the only flows whose press the renewal slice records, so this one rule is when that record still has a flow to caption: `runningRenewalStep` below and `clearedRenewalRead` at the foot of this module ask it rather than restating it, and which step a control may say it is signing is that answer beside `isSendProgressing`, because the record outlives a hold the page has stopped waiting on.
@@ -415,8 +397,8 @@ export function retainedSendOf(tx: TxState): RetainedSend | null {
 }
 
 // The step record is what tells the two `.eth` presses apart, and every settlement keeps it: a flow that sent an approval is the approval's, and every other flow sends the one transaction its panel names.
-// The retained block and the strip's settled notice both name a settlement through this, so neither can call one transaction by another's words.
-export function retainedSubject(tx: SettledTx): RetainedSubject {
+// The retained block names a settlement through this, so it cannot call one transaction by another's words.
+function retainedSubject(tx: SettledTx): RetainedSubject {
 	switch (tx.flow) {
 		case 'eth':
 			return tx.sentSteps.includes('approval') ? 'eth-approval' : 'eth-renewal'
@@ -586,14 +568,14 @@ type GweiHolderRefusal = {
 
 export type PrimaryRefusal = AppError | GweiHolderRefusal
 
-// `forward-needed` is a state rather than a refusal because nothing is wrong with the name: the step beside it is simply not offered yet, and the panel says which one comes first.
+// `forward-needed` is a state rather than a refusal because nothing is wrong with the name: the step beside it is not offered, and the panel says which one comes first.
 export type PrimaryStepDecision =
 	| { readonly status: 'done'; readonly target: PrimaryTarget }
 	| { readonly status: 'forward-needed'; readonly target: PrimaryTarget }
 	| { readonly status: 'ready'; readonly target: PrimaryTarget }
 	| { readonly status: 'refused'; readonly error: PrimaryRefusal }
 
-// The reason the second step is not offered yet, in the words a click that finds the chain moved since the read refuses with: the two transactions are ordered, and the second one is only signable once the first one's record points at this account.
+// The reason the second step is not offered, in the words a click that finds the chain moved since the read refuses with: the two transactions are ordered, and the second one is only signable once the first one's record points at this account.
 // It names the press that resolves the refusal by the item's numeral, because that numeral is the one thing telling the two `Point` buttons apart: a label would name the control the reader already pressed.
 export const PRIMARY_FORWARD_NEEDED = `Set the ${ETH_ADDRESS_RECORD_PHRASE} first. Then press Point in the second step.`
 
@@ -821,10 +803,9 @@ export type TabName = (typeof TAB_ORDER)[number]
 export type NameEntryState = {
 	readonly draft: string
 	readonly error: AppError | null
-	// The name the connect-time lookup last wrote into the box, so a later answer may replace what this feature filled and never what the reader typed.
-	readonly filled: string | null
 	// The name this page's last submit was made for, which is what puts the tab area on the page: `showsTabArea` below reads it, and a wallet move clears it with the draft.
-	// It answers whether the reader has asked this page for a read, and that answer gates the area. Which name a panel shows is that panel's own read's, whose own target carries it; the one sentence that names a subject from this marker is `stepSubjectName` in `ui/primary-name.ts`, which words a step sentence before any read target exists to name one from.
+	// It answers whether the reader has asked this page for a read, and that answer gates the area.
+	// Which name a panel shows is that panel's own read's, whose own target carries it; the one sentence that names a subject from this marker is `stepSubjectName` in `ui/primary-name.ts`, which words a step sentence before any read target exists to name one from.
 	readonly submitted: string | null
 }
 
@@ -854,7 +835,7 @@ export function createInitialState(options: InitialStateOptions): State {
 		provider,
 		wallet,
 		activeTab: 'renew',
-		nameEntry: { draft: '', error: null, filled: null, submitted: null },
+		nameEntry: { draft: '', error: null, submitted: null },
 		renewal: {
 			epoch: 0,
 			subject: null,
@@ -869,7 +850,6 @@ export function createInitialState(options: InitialStateOptions): State {
 			epoch: 0,
 			error: null,
 			lastChange: null,
-			running: null,
 			read: { status: 'idle' },
 		},
 		connectedName: { epoch: 0, read: { status: 'idle' } },
@@ -878,7 +858,6 @@ export function createInitialState(options: InitialStateOptions): State {
 			name: null,
 			draftError: null,
 			notice: null,
-			saveOrder: [],
 			drafts: {},
 			customFields: [],
 			customTextKeyDraft: '',
@@ -890,8 +869,8 @@ export function createInitialState(options: InitialStateOptions): State {
 	}
 }
 
-// What a submit of the box answers, and the one rule both askers read about the name: the sentence a submit would raise and where that sentence belongs, or the name it reads and the system that name belongs to.
-// The send slot is not part of that rule: `nameSubmitted` and the connect fill each ask it before they write, because the fill's argument already carries the filled box, so a refusal raised inside the submit would leave the box holding a name no submit accepted.
+// What a submit of the box answers: the sentence a submit would raise and where that sentence belongs, or the name it reads and the system that name belongs to.
+// The send slot is not part of that rule: `nameSubmitted` asks it before it writes, and nothing else reads this answer.
 // The Renew tab is the one place a submit is refused inside a tab rather than beside the box, because renewal takes a second-level name in either system while the other two tabs read any name this page supports; every other refusal is about the box itself.
 // It carries the name even when the Renew tab refuses it, because the other two tabs still read it.
 type EntrySubmit =
@@ -899,7 +878,7 @@ type EntrySubmit =
 	| { readonly status: 'refused'; readonly place: 'renewal'; readonly name: string; readonly system: Tld; readonly error: AppError }
 	| { readonly status: 'reads'; readonly name: string; readonly system: Tld }
 
-// One answer to "would the shared entry read this name without raising a sentence", asked by the submit that answers the box and by the connect-time fill that must not write a name no submit would read: a refusal added to the submit is added here, so the fill cannot write a name whose submit would announce a refusal the reader did not ask for.
+// One answer to "would the shared entry read this name without raising a sentence", asked by the submit that answers the box: a refusal added to the submit is added here and nowhere else, so no second reader of the box can hold a rule the submit does not.
 export function entrySubmit(draft: string): EntrySubmit {
 	const entry = entryName(draft)
 	switch (entry.status) {
@@ -928,32 +907,8 @@ function renewalSubjectRefusal(parsed: ParsedName): AppError | null {
 	return { kind: 'input', field: 'name', message: `${parsed.name} is a subname, and renewal works on a second-level name such as alice.gwei or alice.eth.` }
 }
 
-// The one rule about the box's connect-time fill, so no path can decide it differently: an empty box is filled, and a box this feature filled is filled again with the name that answered.
-// This test is byte identity against the field this feature wrote, deliberately not the page's normalised comparison in `entryAgainstSubject`: the no-clobber rule rests on telling our own write from the reader's text character for character, so a box holding another spelling of the answered name (`ALICE.ETH` for `alice.eth`) is the reader's text here and takes the no-write path, while the same box is that name to `entryNamesSubject` and takes the submit path, and both answers hold at once.
-// It answers `null` when the connect writes nothing: a box holding the reader's own text, a box already holding this name (that no-op would move nothing), and an empty box that still records a fill, which no transition the UI can start produces — every connect starter clears the box first — and which is refused as the guard for a second starter that ever leaves one.
-// The answer is a value rather than the entry it was handed, so no caller can mistake a fresh object for a write.
-export function filledNameEntry(entry: NameEntryState, name: string): NameEntryState | null {
-	if (entry.draft === name) return null
-	const holdsReaderText = entry.draft === '' ? entry.filled !== null : entry.draft !== entry.filled
-	if (holdsReaderText) return null
-	return { draft: name, error: null, filled: name, submitted: entry.submitted }
-}
-
-// Whether no tab has read anything, which is what the connect answer asks before it submits a box that already holds the resolved name: the reader who typed that name before connecting has had no tab read, so the submit starts the shared read and the panels state the name the bar states.
-// A tab that is loading, has answered or has failed holds a fact about the name the reader is working on, so a connect moves none of the three.
-// The table is typed against `TabName`, as `SPECS` in `ui/tabs.ts` is, so a tab added to `TAB_ORDER` fails to compile here rather than escaping the gate.
-const TAB_READS: Record<TabName, (state: State) => RenewalRead | RecordsRead | PrimaryRead> = {
-	renew: (state) => state.renewal.read,
-	reverse: (state) => state.primary.read,
-	records: (state) => state.records.read,
-}
-
-export function isEveryTabUnread(state: State): boolean {
-	return TAB_ORDER.every((tab) => TAB_READS[tab](state).status === 'idle')
-}
-
-// Whether the page shows the tab area at all, which is the strip, the one panel and the two notices: the trigger is a name submitted from the entry above it — the `Read` button, Enter in the field, or the connect-time fill, all of which land in `nameSubmitted` and write `nameEntry.submitted` — so the area appears with the panels' own skeletons the moment a read is asked for, and a wallet move hides it again with the draft it empties.
-// A live flow keeps the area on the page with no name submitted, because a settlement that may still be mined is stated in the strip's notice and the retained-send line, and a wallet move mid-flow clears the marker while that flow holds the slot.
+// Whether the page shows the tab area at all, which is the strip and the one panel: the trigger is a name submitted from the entry above it — the `Read` button or Enter in the field, both of which land in `nameSubmitted` and write `nameEntry.submitted` — so the area appears with the panels' own skeletons the moment a read is asked for, and a wallet move hides it again with the draft it empties.
+// A live flow keeps the area on the page with no name submitted, because a settlement that may still be mined is stated in its panel's retained-send line, and a wallet move mid-flow clears the marker while that flow holds the slot.
 // That second disjunct is sticky by design: `tx` returns to `idle` only in `recordsWriteAborted` and `primaryWriteAborted`, so a settlement keeps the area on the page for the rest of the session, and keeps it across a later wallet move that cleared the marker and every read — which is what leaves the retained outcome readable there.
 export function showsTabArea(state: State): boolean {
 	return state.nameEntry.submitted !== null || state.tx.status !== 'idle'
@@ -961,7 +916,7 @@ export function showsTabArea(state: State): boolean {
 
 // The one definition of a wallet the three panels can read with, and the question every panel's gate and every reader of the account asks: a view or an action reads this rather than spelling the comparison, and `walletGateText` in `ui/wallet-bar.ts` states the sentence for exactly the wallets this refuses, so a gate sentence and the body it stands in for cannot disagree about the state.
 // A wallet that cannot read has no fields, no rows and no step controls on the page, and a wallet move can take a panel's body away while the area stays, which is the other way a focused control leaves the page.
-// It lives in this module rather than beside that selector because a tier-6 module cannot import a tier-7 one (docs/STYLE.md, section 3), and the view imports it the other way.
+// It lives in this module rather than beside that selector because a tier-6 module cannot import a tier-7 one, and the view imports it the other way.
 export function isWalletReadable(wallet: WalletState): wallet is Extract<WalletState, { readonly status: 'connected' }> {
 	return wallet.status === 'connected'
 }
@@ -979,12 +934,12 @@ export function clearedRenewalRead(renewal: RenewalState, tx: TxState): RenewalS
 	return { ...renewal, epoch: renewal.epoch + 1, draftError: null, lastChange: keptPress, read: { status: 'idle' } }
 }
 
-// Everything the record form holds belongs to one subject, so one function forgets all of it: the values the reader typed, the fields they added, the two half-typed adders — a custom key or coin type the next subject was never given — and the queue's order, whose remainder would otherwise name the previous subject's records.
+// Everything the record form holds belongs to one subject, so one function forgets all of it: the values the reader typed, the fields they added, and the two half-typed adders — a custom key or coin type the next subject was never given.
 // Every path that moves the subject asks this one function, so a field added to the form later cannot be forgotten by one path and left behind by the other.
 // It answers the slice it was handed when there is nothing to forget, which is what lets the caller tell that nothing moved.
 export function clearedRecordsForm(records: RecordsState): RecordsState {
 	if (recordsFormIsClean(records)) return records
-	return { ...records, draftError: null, notice: null, saveOrder: [], drafts: {}, customFields: [], customTextKeyDraft: '', customCoinTypeDraft: '' }
+	return { ...records, draftError: null, notice: null, drafts: {}, customFields: [], customTextKeyDraft: '', customCoinTypeDraft: '' }
 }
 
 // The check the clearing above asks before it builds a slice, written one field at a time so a field added to the form without a line here is a field the form would carry into the next subject.
@@ -993,7 +948,6 @@ function recordsFormIsClean(records: RecordsState): boolean {
 	if (records.customFields.length > 0) return false
 	if (records.customTextKeyDraft !== '') return false
 	if (records.customCoinTypeDraft !== '') return false
-	if (records.saveOrder.length > 0) return false
 	return records.draftError === null && records.notice === null
 }
 
@@ -1005,10 +959,10 @@ export function clearedRecordsRead(records: RecordsState): RecordsState {
 }
 
 // The read names the account that answered it, so a wallet change drops it: the previous account's primary name is not this account's, and the name the panel would write was the previous account's choice.
-// The write in flight goes with it: the account that started it has left, so no control may still say it is running.
+// A write in flight needs nothing cleared here: the move supersedes that flow before this runs, so `runningPrimaryWrite` answers nothing while the page is not progressing it, and the recorded write is left for the sentence that names it.
 export function clearedPrimaryRead(primary: PrimaryState): PrimaryState {
-	if (primary.read.status === 'idle' && primary.error === null && primary.running === null) return primary
-	return { ...primary, epoch: primary.epoch + 1, error: null, running: null, read: { status: 'idle' } }
+	if (primary.read.status === 'idle' && primary.error === null) return primary
+	return { ...primary, epoch: primary.epoch + 1, error: null, read: { status: 'idle' } }
 }
 
 // The name belongs to the account that answered it, so a wallet move drops it and moves the epoch, which is what makes an answer still in flight for the account that left stale rather than installed.

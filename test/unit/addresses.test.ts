@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { BASE_REGISTRAR, ENS_V1_REVERSE_REGISTRAR, ENS_V2_ETH_REGISTRY, ETH_RENEWER_V1, GWEI_NAME_NFT, MULTICALL3, NAME_WRAPPER, REGISTRY, USDC, ZERO_ADDRESS, ZERO_BYTES32, isAddress, parseAddress, sameAddress } from '../../src/ens/addresses.js'
 import type { Address } from '../../src/ens/addresses.js'
 
-// A dropped character is a transaction sent to a different address, so every address constant is pinned here against the literal it was transcribed from.
+// A dropped character is a transaction sent to a different address.
 const RECORDED_ADDRESSES: readonly (readonly [string, Address])[] = [
 	['ETHRenewerV1', ETH_RENEWER_V1],
 	['USDC', USDC],
@@ -29,7 +29,7 @@ const EXPECTED: Readonly<Record<string, Address>> = {
 }
 
 for (const [label, address] of RECORDED_ADDRESSES) {
-	test(`${label} is the address recorded in docs/RESEARCH.md`, () => {
+	test(`${label} is the expected mainnet address`, () => {
 		assert.equal(address, EXPECTED[label])
 		assert.equal(address, address.toLowerCase())
 		assert.equal(address.length, 42)

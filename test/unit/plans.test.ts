@@ -6,11 +6,11 @@ import type { Address, Hex } from '../../src/ens/addresses.js'
 import { namehash } from '../../src/ens/names.js'
 import { ethRecordStore, gweiRecordStore } from '../../src/ens/record-store.js'
 import type { RecordChange } from '../../src/ens/records.js'
-import { approveRequirement, gweiRenewalTerms, planEthApproval, planEthPrimaryName, planEthRenewal, planGweiPrimaryName, planGweiRenewal, planPrimaryAddress, planRecordsWrite, renewalDurationSeconds, renewalYears, renewedExpirySeconds } from '../../src/tx/build.js'
+import { approveRequirement, gweiRenewalTerms, planEthApproval, planEthPrimaryName, planEthRenewal, planGweiPrimaryName, planGweiRenewal, planPrimaryAddress, planRecordsWrite, renewalDurationSeconds, renewedExpirySeconds } from '../../src/tx/build.js'
 import type { EthApprovalPlanInput, EthRenewalPlanInput, GweiRenewalTerms, RecordsWritePlan, TxBuildError, TxStep } from '../../src/tx/build.js'
 import type { Result } from '../../src/result.js'
 
-// The expected hex is built from the ABI layout by hand rather than by calling the encoder twice, so a layout change fails instead of agreeing with itself.
+// The expected hex is built from the ABI layout by hand rather than by calling the encoder twice.
 
 const WALLET: Address = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'
 const RESOLVER: Address = '0x231b0ee14048e9dccd1d247744d114a4eb5e8e63'
@@ -41,7 +41,7 @@ function stringTail(value: string): string {
 	return word(BigInt(bytes.length)) + hexWord(bytes)
 }
 
-// This is a second copy of the selector helper in `test/unit/abi.test.ts`, which records why it does not sit beside `encodeCall`; this file needs it to compare the calldata a plan produces against the signature docs/RESEARCH.md records.
+// This is a second copy of the selector helper in `test/unit/abi.test.ts`.
 function selectorOfSignature(signature: string): string {
 	return keccak256Hex(signature).slice(0, 10)
 }
@@ -121,7 +121,7 @@ test('an allowance that already covers the quoted price plans no approval', () =
 	assert.deepEqual(stepsOf(planEthApproval(approveInput({ allowanceUnits: QUOTE_UNITS }))), [])
 })
 
-// An allowance above the quote is the branch that makes "never charged more than shown" true: it is approved down to the quote rather than left standing, so a plan that approved only when short would let the contract pull more than the page printed.
+// An allowance above the quote is the branch that makes "never charged more than shown" true.
 test('an allowance above the quote is approved down to it', () => {
 	for (const allowanceUnits of [QUOTE_UNITS - 1n, QUOTE_UNITS + 1n, 10n ** 30n]) {
 		const steps = stepsOf(planEthApproval(approveInput({ allowanceUnits })))
@@ -140,7 +140,7 @@ test('a zero quote cannot be approved and no approval ever grants the uint256 ma
 	}
 })
 
-// The renewal is planned from the price the panel printed and never carries an approval: the allowance it spends is the one the page listed as its first step, so a plan that granted one would put two transactions behind one press.
+// The renewal is planned from the price the panel printed and never carries an approval.
 test('a renewal plan carries exactly one renew, no approval and no batch call', () => {
 	const steps = stepsOf(planEthRenewal(approvalInput()))
 	assert.equal(steps.length, 1)
@@ -178,7 +178,7 @@ test('a zero quote cannot be renewed', () => {
 	assert.equal(errorOf(planEthRenewal(approvalInput({ quoteUnits: 0n }))).field, 'quote')
 })
 
-// The amount an approval grants is the quote itself, so a price the contract has moved to since the quote cannot be paid from it: the renewal reverts rather than taking a larger figure than the page showed.
+// The amount an approval grants is the quote itself, so a price the contract has moved to since the quote cannot be paid from it.
 test('the approval equals the quoted price and no more, so a rise since the quote cannot be paid from it', () => {
 	assert.deepEqual(approveRequirement(QUOTE_UNITS, 0n), { isNeeded: true, amountUnits: QUOTE_UNITS })
 	assert.deepEqual(approveRequirement(QUOTE_UNITS, QUOTE_UNITS), { isNeeded: false, amountUnits: QUOTE_UNITS })
@@ -205,7 +205,7 @@ test('a three-period .gwei renewal is one Multicall3 call carrying three ordered
 	assert.deepEqual(renewals, [...renewals].sort((left, right) => left - right))
 	assert.equal(positionsOf(step.data, word(FEE_WEI)).length, 3)
 	assert.equal(positionsOf(step.data, addressWord(GWEI_NAME_NFT)).length, 3)
-	// Each call is `(address target, bool allowFailure, uint256 value, bytes callData)`, so the word after its target is the failure flag: a batch that let a call fail would report a renewal that did not happen.
+	// Each call is `(address target, bool allowFailure, uint256 value, bytes callData)`.
 	const targetWords = positionsOf(step.data, addressWord(GWEI_NAME_NFT))
 	assert.equal(targetWords.length, 3)
 	for (const targetAt of targetWords) {
@@ -323,13 +323,13 @@ test('a .gwei write is one token-id setter per record, all on NameNFT and none o
 })
 
 test('the year count and the period in seconds are validated in one place', () => {
-	assert.deepEqual(renewalYears(1), { ok: true, value: 1 })
-	assert.deepEqual(renewalYears(10), { ok: true, value: 10 })
+	assert.deepEqual(renewalDurationSeconds(1), { ok: true, value: ONE_YEAR })
+	assert.deepEqual(renewalDurationSeconds(2), { ok: true, value: ONE_YEAR * 2n })
+	assert.deepEqual(renewalDurationSeconds(10), { ok: true, value: ONE_YEAR * 10n })
 	for (const years of [0, 11, -1, 1.5, Number.NaN]) {
-		const result = renewalYears(years)
+		const result = renewalDurationSeconds(years)
 		assert.equal(result.ok, false, `expected ${years.toString()} to be refused`)
 	}
-	assert.deepEqual(renewalDurationSeconds(2), { ok: true, value: ONE_YEAR * 2n })
 })
 
 test('a multi-period .gwei renewal costs the fee once per period', () => {
@@ -350,7 +350,7 @@ test('an ENSv1 primary name is one setName on the reverse registrar, with no val
 	assert.equal(step.data, `0xc47f0027${word(0x20n)}${stringTail('vitalik.eth')}`)
 })
 
-// The first of the Reverse tab's two steps is a record write, so it is planned by the same builder the record editor's queue is, through the same store, and answers the one step that store and that record produce.
+// The first of the Reverse tab's two steps is a record write.
 test('the address step writes the ETH address record through the record store the name reads through', () => {
 	const eth = stepsOf(planPrimaryAddress({ store: ethRecordStore(NODE, RESOLVER), address: WALLET }))
 	assert.equal(eth.length, 1)

@@ -51,7 +51,7 @@ function lookup(read: ConnectedNameState['read']): ConnectedNameState {
 	return { epoch: 1, read }
 }
 
-// The bar's one account line, read as the sentence a reader hears: it is the paragraph that carries the class the sheet styles rather than the section or the button beside it.
+// The bar's one account line, read as the sentence a reader hears.
 function accountLine(rendered: VNode<State>): ElementVNode {
 	const line = elementsWhere(rendered, 'class', 'wallet-bar__account')[0]
 	assert.ok(line !== undefined, 'expected the bar to render a connected account line')
@@ -74,13 +74,13 @@ test('the connected line states the .gwei name the reverse lookup resolved', () 
 	assert.equal(rendersAddressSpan(line), false, 'a name is not an account, so it takes no address span')
 })
 
-// The `.eth` answer reads exactly as the `.gwei` one does: the precedence between the two systems is the read layer's, and the bar states the name it was handed.
+// The `.eth` answer reads exactly as the `.gwei` one does.
 test('the connected line states the .eth name the reverse lookup resolved', () => {
 	const rendered = renderedBar(connected(), lookup({ status: 'answered', name: ETH_NAME }))
 	assert.equal(inlineText(accountLine(rendered)), `Connected as ${ETH_NAME} on Ethereum mainnet.`)
 })
 
-// An account whose two reverse records are both unset or unconfirmed is still the account the reader connected, so the line states it whole rather than falling back to anything shorter.
+// An account whose two reverse records are both unset or unconfirmed is still the account the reader connected.
 test('an account with no resolved name is printed whole', () => {
 	const rendered = renderedBar(connected(), lookup({ status: 'answered', name: null }))
 	const line = accountLine(rendered)
@@ -88,13 +88,13 @@ test('an account with no resolved name is printed whole', () => {
 	assert.equal(rendersAddressSpan(line), true, 'the address keeps the span every account on the page is printed through')
 })
 
-// A lookup that has not reported yet is no name at all, which is a state the line has to render without blanking: the account is known from the connect, and only the name is missing.
+// A lookup that has not reported yet is no name at all, which is a state the line has to render without blanking.
 test('a lookup still running states the whole address', () => {
 	const rendered = renderedBar(connected(), lookup({ status: 'loading' }))
 	assert.equal(inlineText(accountLine(rendered)), `Connected as ${ACCOUNT_TEXT} on Ethereum mainnet.`)
 })
 
-// A failed convenience read is not the reader's problem and earns no second sentence: the line states the account, which is the fact the lookup could not improve on.
+// A failed convenience read is not the reader's problem and earns no second sentence.
 test('a failed lookup states the whole address', () => {
 	const rendered = renderedBar(connected(), lookup({ status: 'failed' }))
 	const line = accountLine(rendered)
@@ -102,13 +102,13 @@ test('a failed lookup states the whole address', () => {
 	assert.equal(rendersAddressSpan(line), true, 'a failed lookup falls back to the address span')
 })
 
-// Before the first lookup starts the slice is idle, and the idle state renders the account exactly as a running or failed one does: every status but an answered name is the address.
+// Before the first lookup starts the slice is idle, and the idle state renders the account exactly as a running or failed one does.
 test('an idle lookup states the whole address', () => {
 	const rendered = renderedBar(connected(), lookup({ status: 'idle' }))
 	assert.equal(inlineText(accountLine(rendered)), `Connected as ${ACCOUNT_TEXT} on Ethereum mainnet.`)
 })
 
-// The wrong-network line names the same account in a sentence that ends where it says the account: the lookup runs on mainnet and nowhere else, so the branch prints the whole address and never a name, whatever slice it is handed.
+// The wrong-network line names the same account in a sentence that ends where it says the account.
 test('the wrong-network line states the whole address even when a name was resolved', () => {
 	const rendered = renderedBar(wrongNetwork(), lookup({ status: 'answered', name: ETH_NAME }))
 	const line = accountLine(rendered)
@@ -121,7 +121,7 @@ test('the wrong-network line states the whole address when no name resolved', ()
 	assert.equal(inlineText(accountLine(rendered)), `Connected as ${ACCOUNT_TEXT}.`)
 })
 
-// A wallet with no account has no account line to state, so the bar renders the way back and nothing else: there is no name to resolve and no address to print.
+// A wallet with no account has no account line to state, so the bar renders the way back and nothing else.
 test('a disconnected wallet renders no connected line at all', () => {
 	const rendered = renderedBar(disconnected(), lookup({ status: 'idle' }))
 	assert.deepEqual(elementsWhere(rendered, 'class', 'wallet-bar__account'), [])

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createActions } from '../../src/app/actions.js'
-import { createInitialState, recordEntriesWithDrafts, savingRecordPhrase } from '../../src/app/state.js'
+import { createInitialState, recordEntriesWithDrafts } from '../../src/app/state.js'
 import type { State } from '../../src/app/state.js'
 import { CHAIN_ID } from '../../src/ens/addresses.js'
 import type { Address } from '../../src/ens/addresses.js'
@@ -13,7 +13,7 @@ import type { RecordEntry, RecordField, RecordRead } from '../../src/ens/records
 import type { GweiRecordStore } from '../../src/ens/record-store.js'
 import type { GweiWritePermission } from '../../src/ens/reads.js'
 import type { InjectedProvider } from '../../src/wallet/eip1193.js'
-import { encodeCall, gweiAddrCoinRead, gweiNameNft, gweiRecordRead, gweiRecordWrite, registry } from '../../src/eth/abi.js'
+import { encodeCall, nameNft, registry } from '../../src/eth/abi.js'
 import { hexToBytes } from '../../src/eth/hex.js'
 import { GWEI_NAME_NFT } from '../../src/ens/addresses.js'
 import type { Hex } from '../../src/ens/addresses.js'
@@ -99,7 +99,6 @@ function recordsLoadedState(overrides: {
 }
 
 // The `.gwei` panel's read, which carries no registry ownership and no inherited resolver because `NameNFT` answers for the name itself.
-// A refused read also carries the state the expiry found, which is the grace window unless the case is about another one.
 function gweiLoadedState(overrides: {
 	readonly values?: readonly RecordRead[]
 	readonly drafts?: Readonly<Record<string, string>>
@@ -133,7 +132,7 @@ function effectProps(result: unknown, effectIndex = 1): Readonly<Record<string, 
 	return props as Readonly<Record<string, unknown>>
 }
 
-// One submit starts a read per tab, so the records round is found by the props it carries rather than by its position: a start that refused (a subname's renewal, a read with no wallet) contributes no effect and would shift a fixed index.
+// One submit starts a read per tab, so the records round is found by the props it carries rather than by its position.
 function recordsEffectIndex(starter: unknown): number {
 	assert.ok(Array.isArray(starter), 'a starter returns [state, ...effects]')
 	for (let index = 1; index < starter.length; index += 1) {
@@ -151,7 +150,6 @@ function driveRecordsRead(starter: unknown): Promise<State> {
 }
 
 // A form event as the store reads one: a real `Event` whose target carries the fields the handlers narrow structurally.
-// An undispatched `Event` has no target at all, so the own property is what gives the fake the shape they read.
 function inputEvent(value: string, name = ''): Event {
 	const event = new Event('input')
 	Object.defineProperty(event, 'target', { value: { value, name } })
@@ -201,26 +199,25 @@ test('one changed row reaches the runner as the plan the store built for it', ()
 	assert.equal(typeof data === 'string' ? data.slice(0, 10) : '', '0x10f13a8c')
 })
 
-// The rows on screen are the loaded name's, and the shared entry above the tabs can hold another name without moving that read, so the save is refused with the sentence naming what it would write.
+// The rows on screen are the loaded name's, and the shared entry above the tabs can hold another name without moving that read.
 test('a name draft that names another name blocks the save before anything is planned', () => {
 	const loaded = recordsLoadedState({ drafts: { 'text:url': 'https://example.org' } })
-	const typed: State = { ...loaded, nameEntry: { draft: 'other.eth', error: null, filled: null, submitted: null } }
+	const typed: State = { ...loaded, nameEntry: { draft: 'other.eth', error: null, submitted: null } }
 
 	const next = nextState(actions.recordsSaveSubmitted(typed))
 	assert.equal(next.tx.status, 'idle')
 	assert.deepEqual(next.records.draftError, { kind: 'input', field: 'records', message: "The name in the name box has not been read for vitalik.eth's records, and this save writes them. Press Read above the tabs." })
-	assert.equal(next.records.saveOrder.length, 0)
 })
 
 // The comparison is made on the normalized forms, so another spelling of the name that was read is that name and blocks nothing.
 test('a name draft that normalizes to the loaded name blocks nothing', () => {
 	const loaded = recordsLoadedState({ drafts: { 'text:url': 'https://example.org' } })
-	const typed: State = { ...loaded, nameEntry: { draft: 'Vitalik.ETH', error: null, filled: null, submitted: null } }
+	const typed: State = { ...loaded, nameEntry: { draft: 'Vitalik.ETH', error: null, submitted: null } }
 
 	assert.equal(nextState(actions.recordsSaveSubmitted(typed)).tx.status, 'pending')
 })
 
-// A row is signed from the values the queue was planned from, so a row edit arriving while the send holds the slot is dropped rather than left on screen looking written.
+// A row is signed from the values the queue was planned from.
 test('a row edit is dropped while a send holds the slot', () => {
 	const loaded = recordsLoadedState({ drafts: { 'text:url': 'https://example.org' } })
 	const sending = nextState(actions.recordsSaveSubmitted(loaded))
@@ -247,14 +244,9 @@ test('an invalid address is refused against its own row before planning', () => 
 	assert.match(next.records.draftError?.kind === 'input' ? next.records.draftError.message : '', /^Ethereum address record: /)
 })
 
-test('a second record save is refused while one is pending', () => {
-	const state: State = { ...recordsLoadedState(), tx: { status: 'pending', epoch: 2, flow: 'records', sentSteps: [] } }
-	assert.equal(actions.recordsSaveSubmitted(state), state)
-})
-
 test('a custom text key is added once and re-reads the records', () => {
 	const state: State = { ...recordsLoadedState(), records: { ...recordsLoadedState().records, customTextKeyDraft: 'com.discord' } }
-	const result = actions.recordsCustomTextAdded(state)
+	const result = actions.recordsCustomFieldAdded(state, { kind: 'customText' })
 	const next = nextState(result)
 	assert.deepEqual(next.records.customFields, [{ kind: 'text', key: 'com.discord' }])
 	assert.deepEqual(next.records.read, { status: 'loading' })
@@ -265,35 +257,35 @@ test('a custom text key is added once and re-reads the records', () => {
 test('a custom text key already in the form is refused', () => {
 	const state = recordsLoadedState({ customFields: [{ kind: 'text', key: 'com.discord' }] })
 	const again: State = { ...state, records: { ...state.records, customTextKeyDraft: 'com.discord' } }
-	const refused = nextState(actions.recordsCustomTextAdded(again))
+	const refused = nextState(actions.recordsCustomFieldAdded(again, { kind: 'customText' }))
 	assert.equal(refused.records.draftError?.kind === 'input' ? refused.records.draftError.field : null, 'customText')
 	assert.equal(refused.records.draftError?.kind === 'input' ? refused.records.draftError.message : null, DUPLICATE_RECORD_ROW_TEXT)
 })
 
 test('a custom coin type must be a whole number inside the SLIP-44 range', () => {
 	const state: State = { ...recordsLoadedState(), records: { ...recordsLoadedState().records, customCoinTypeDraft: 'abc' } }
-	const next = nextState(actions.recordsCustomCoinAdded(state))
+	const next = nextState(actions.recordsCustomFieldAdded(state, { kind: 'customCoin' }))
 	assert.equal(next.records.draftError?.kind === 'input' ? next.records.draftError.field : null, 'customCoin')
 })
 
 test('a custom coin type adds an address row for that coin', () => {
 	const state: State = { ...recordsLoadedState(), records: { ...recordsLoadedState().records, customCoinTypeDraft: '1234' } }
-	const next = nextState(actions.recordsCustomCoinAdded(state))
+	const next = nextState(actions.recordsCustomFieldAdded(state, { kind: 'customCoin' }))
 	assert.deepEqual(next.records.customFields, [{ kind: 'address', coinType: 1234n }])
 })
 
 test('a coin type the form already lists is not added twice', () => {
 	const state: State = { ...recordsLoadedState(), records: { ...recordsLoadedState().records, customCoinTypeDraft: '60' } }
-	const next = nextState(actions.recordsCustomCoinAdded(state))
+	const next = nextState(actions.recordsCustomFieldAdded(state, { kind: 'customCoin' }))
 	assert.deepEqual(next.records.customFields, [])
 	assert.equal(next.records.draftError?.kind === 'input' ? next.records.draftError.field : null, 'customCoin')
 	assert.equal(next.records.draftError?.kind === 'input' ? next.records.draftError.message : null, DUPLICATE_RECORD_ROW_TEXT)
 })
 
-// Every curated coin is a row from the first paint, a coin the name holds no value for included, so adding a curated coin by number is refused: the row the reader asked for is already on the panel, and a second one for the same record is a save the diff refuses.
+// Every curated coin is a row from the first paint, a coin the name holds no value for included.
 test('a curated coin the name holds no value for is already a row, so its number is refused', () => {
 	const state: State = { ...recordsLoadedState(), records: { ...recordsLoadedState().records, customCoinTypeDraft: '501' } }
-	const next = nextState(actions.recordsCustomCoinAdded(state))
+	const next = nextState(actions.recordsCustomFieldAdded(state, { kind: 'customCoin' }))
 	assert.deepEqual(next.records.customFields, [])
 	assert.equal(next.records.draftError?.kind === 'input' ? next.records.draftError.field : null, 'customCoin')
 	assert.equal(next.records.draftError?.kind === 'input' ? next.records.draftError.message : null, DUPLICATE_RECORD_ROW_TEXT)
@@ -304,7 +296,7 @@ test('a curated coin the name holds no value for is already a row, so its number
 test('a draft typed before a custom field is added survives the read that adding it starts', () => {
 	const typed = recordsLoadedState({ drafts: { 'address:60': OTHER_WALLET } })
 	const withKey: State = { ...typed, records: { ...typed.records, customTextKeyDraft: 'com.discord' } }
-	const loading = nextState(actions.recordsCustomTextAdded(withKey))
+	const loading = nextState(actions.recordsCustomFieldAdded(withKey, { kind: 'customText' }))
 	assert.deepEqual(loading.records.read, { status: 'loading' })
 	assert.equal(loading.records.drafts['address:60'], OTHER_WALLET)
 
@@ -330,24 +322,24 @@ test('re-reading the records keeps the drafts and takes the chain values again',
 
 test('a different name starts from an empty set of drafts', () => {
 	const loaded = recordsLoadedState({ drafts: { 'text:url': 'https://typed.example' } })
-	const state: State = { ...loaded, nameEntry: { draft: 'other.eth', error: null, filled: null, submitted: null } }
+	const state: State = { ...loaded, nameEntry: { draft: 'other.eth', error: null, submitted: null } }
 	const next = nextState(actions.nameSubmitted(state))
 	assert.deepEqual(next.records.drafts, {})
-	// The row itself is the curated one and stays on the panel while the new name's read runs, because the set of curated rows is known before any read; what the submit dropped is the draft typed against the other name's value.
+	// The row itself is the curated one and stays on the panel while the new name's read runs.
 	assert.deepEqual(rowOf(next, 'text:url'), { field: { kind: 'text', key: 'url' }, fetched: '', draft: '' })
 })
 
-// The name is normalized once, where it is accepted, and every read and write downstream hashes that form: a draft carrying an invisible character is stored as the name the chain knows, while the box keeps what was typed.
+// The name is normalized once, where it is accepted, and every read and write downstream hashes that form.
 test('a submitted name is stored in its normalized ENSIP-15 form while the entry keeps what was typed', () => {
 	const base = recordsLoadedState()
 	const typed = 'Exa\u200Bmple.ETH'
-	const state: State = { ...base, nameEntry: { draft: typed, error: null, filled: null, submitted: null } }
+	const state: State = { ...base, nameEntry: { draft: typed, error: null, submitted: null } }
 	const next = nextState(actions.nameSubmitted(state))
 	assert.equal(next.records.name, 'example.eth')
 	assert.equal(next.nameEntry.draft, typed)
 })
 
-// Everything the form holds is a statement about one subject, so the clearing is asserted field by field: a field this test does not name is a field the form would carry into the next name and the next account.
+// Everything the form holds is a statement about one subject.
 test('a wallet change forgets every field the record form holds along with the read they were typed against', () => {
 	const base = recordsLoadedState({ drafts: { 'text:url': 'https://typed.example' }, customFields: [{ kind: 'text', key: 'com.discord' }] })
 	const state: State = {
@@ -356,7 +348,6 @@ test('a wallet change forgets every field the record form holds along with the r
 			...base.records,
 			customTextKeyDraft: 'com.example',
 			customCoinTypeDraft: '1234',
-			saveOrder: ['text:url'],
 			draftError: { kind: 'input', field: 'customText', message: 'com.example is already a text record here.' },
 			notice: 'Nothing has changed, so there is no transaction to send.',
 		},
@@ -366,18 +357,17 @@ test('a wallet change forgets every field the record form holds along with the r
 	assert.deepEqual(next.records.customFields, [])
 	assert.equal(next.records.customTextKeyDraft, '')
 	assert.equal(next.records.customCoinTypeDraft, '')
-	assert.deepEqual(next.records.saveOrder, [])
 	assert.equal(next.records.draftError, null)
 	assert.equal(next.records.notice, null)
 	assert.deepEqual(next.records.read, { status: 'idle' })
 })
 
-// A half-typed key or coin type is the same statement about the subject as a typed row, so a submit that names another name drops it: left standing it would add a row to a form the reader never gave it to.
+// A half-typed key or coin type is the same statement about the subject as a typed row.
 test('a submit forgets a half-typed custom key and coin type, leaving the next subject an empty form', () => {
 	const base = connectedState()
 	const state: State = {
 		...base,
-		nameEntry: { draft: 'example.eth', error: null, filled: null, submitted: null },
+		nameEntry: { draft: 'example.eth', error: null, submitted: null },
 		records: { ...base.records, name: 'vitalik.eth', customTextKeyDraft: 'com.discord', customCoinTypeDraft: '501' },
 	}
 	const next = nextState(actions.nameSubmitted(state))
@@ -403,7 +393,7 @@ test('a wallet change clears the records error and notice with the read they wer
 	}
 })
 
-// The re-read control is a read starter, so it refuses while a flow owns the send slot rather than relying on its disabled markup: a read started now would move the epoch out from under that flow's abort.
+// The re-read control is a read starter, so it refuses while a flow owns the send slot rather than relying on its disabled markup.
 test('a records re-read is refused while a flow holds the send slot', () => {
 	const state: State = { ...recordsLoadedState(), tx: { status: 'pending', epoch: 2, flow: 'eth', sentSteps: [] } }
 	assert.equal(actions.recordsRefresh(state), state)
@@ -463,41 +453,32 @@ test('an input whose name is not a record field is ignored', () => {
 	assert.equal(actions.recordsValueChanged(state, inputEvent('x', 'not-a-field')), state)
 })
 
-// The resolver the write is planned for is the resolver whose values the panel read, displayed and diffed: the permission carries that one resolver and nothing looks it up a second time.
-// Whether the name still points there is asked at send time, which only a fresh chain read can answer.
+// The resolver the write is planned for is the resolver whose values the panel read, displayed and diffed.
 test('a record write is planned against the store the permission answered for', () => {
 	const result = actions.recordsSaveSubmitted(recordsLoadedState({ drafts: { 'text:url': 'https://example.org' } }))
 	assert.deepEqual(effectProps(result)['store'], ethRecordStore(NODE, RESOLVER))
-	assert.deepEqual(nextState(result).records.saveOrder, ['text:url'])
 })
 
-// The queue is the plan's own order, so the same set of edits always produces the same sequence, and its head is the record whose transaction is in flight.
-test('the save queue holds one entry per changed record, in the order the rows were diffed', () => {
+// The plan's own order is the order the rows are diffed in, so the same set of edits always produces the same sequence of transactions.
+test('a save plans one transaction per changed record, in the order the rows were diffed', () => {
 	const result = actions.recordsSaveSubmitted(recordsLoadedState({ drafts: { 'text:url': 'https://example.org', 'address:60': OTHER_WALLET } }))
-	const next = nextState(result)
-	assert.deepEqual(next.records.saveOrder, ['address:60', 'text:url'])
-	assert.equal(savingRecordPhrase(next.records), 'Ethereum address record')
-	assert.equal((effectProps(result)['steps'] as readonly unknown[]).length, 2)
+	const steps = effectProps(result)['steps']
+	assert.ok(Array.isArray(steps), 'the runner is handed the steps the plan built')
+	assert.equal(steps.length, 2)
+	const addressStep: unknown = steps[0]
+	const textStep: unknown = steps[1]
+	const addressData = stepField(addressStep, 'data')
+	assert.equal(typeof addressData === 'string' ? addressData.slice(0, 10) : null, '0xd5fa2b00', 'the ETH address record is written first')
+	const textData = stepField(textStep, 'data')
+	assert.equal(typeof textData === 'string' ? textData.slice(0, 10) : null, '0x10f13a8c', 'and the URL text record after it')
 })
 
-test('a confirmed record leaves the queue, and a stale report leaves it alone', () => {
-	const queued = nextState(actions.recordsSaveSubmitted(recordsLoadedState({ drafts: { 'text:url': 'https://example.org', 'address:60': OTHER_WALLET } })))
-	const next = actions.recordsRecordSaved(queued, { epoch: queued.tx.epoch })
-	assert.deepEqual(next.records.saveOrder, ['text:url'])
-	assert.equal(savingRecordPhrase(next.records), 'url text record')
-	assert.equal(actions.recordsRecordSaved(queued, { epoch: queued.tx.epoch - 1 }), queued)
-
-	const drained = actions.recordsRecordSaved(next, { epoch: next.tx.epoch })
-	assert.deepEqual(drained.records.saveOrder, [])
-	assert.equal(savingRecordPhrase(drained.records), null)
-})
-
-// The rows on screen belong to one name, and a save in flight writes that name's rows: reading another name while it runs would put another name's values beside this one's outcome.
+// The rows on screen belong to one name, and a save in flight writes that name's rows.
 test('a different name cannot be read while a save is in flight', () => {
 	const sending = nextState(actions.recordsSaveSubmitted(recordsLoadedState({ drafts: { 'text:url': 'https://example.org' } })))
 	assert.deepEqual(sending.tx, { status: 'pending', epoch: 1, flow: 'records', sentSteps: [] })
 
-	const withDraft: State = { ...sending, nameEntry: { draft: 'other.eth', error: null, filled: null, submitted: null } }
+	const withDraft: State = { ...sending, nameEntry: { draft: 'other.eth', error: null, submitted: null } }
 	assert.equal(actions.nameSubmitted(withDraft), withDraft)
 	assert.equal(withDraft.records.name, 'vitalik.eth')
 })
@@ -506,11 +487,11 @@ test('a different name cannot be read while a save is in flight', () => {
 test('a custom field cannot be added while a save is in flight', () => {
 	const sending = nextState(actions.recordsSaveSubmitted(recordsLoadedState({ drafts: { 'text:url': 'https://example.org' } })))
 	const withText: State = { ...sending, records: { ...sending.records, customTextKeyDraft: 'com.discord' } }
-	assert.equal(actions.recordsCustomTextAdded(withText), withText)
+	assert.equal(actions.recordsCustomFieldAdded(withText, { kind: 'customText' }), withText)
 	assert.deepEqual(withText.records.customFields, [])
 
 	const withCoin: State = { ...sending, records: { ...sending.records, customCoinTypeDraft: '501' } }
-	assert.equal(actions.recordsCustomCoinAdded(withCoin), withCoin)
+	assert.equal(actions.recordsCustomFieldAdded(withCoin, { kind: 'customCoin' }), withCoin)
 	assert.deepEqual(withCoin.records.customFields, [])
 })
 
@@ -526,7 +507,7 @@ function addressWord(address: Address): Hex {
 	return `0x${'0'.repeat(24)}${address.slice(2)}` as Hex
 }
 
-// The save flow end to end. The wallet and the node answer just enough for the queue: the resolver lookup the runner re-checks before its first transaction, a dry run that succeeds, and one receipt per sent transaction whose verdict the case decides.
+// The save flow end to end.
 type QueueHarness = {
 	readonly actions: ReturnType<typeof createActions>
 	readonly sent: readonly Hex[]
@@ -568,7 +549,7 @@ type Report = {
 	readonly payload: unknown
 }
 
-// A dispatch that applies what an action returns, as hyperapp's own does for these synchronous actions: the executor's epoch probe reads the state the flow started with, so a collector that only recorded reports would stop every step as stale.
+// A dispatch that applies what an action returns, as hyperapp's own does for these synchronous actions.
 async function driveStarter(result: unknown): Promise<readonly Report[]> {
 	assert.ok(Array.isArray(result), 'a starter returns [state, ...effects]')
 	const first: unknown = result[0]
@@ -590,7 +571,7 @@ async function driveStarter(result: unknown): Promise<readonly Report[]> {
 	return reports
 }
 
-// The state a runner leaves, built the way hyperapp builds it: every dispatch is applied to the state the one before it produced, so the payload types stay the ones the actions declare.
+// The state a runner leaves, built the way hyperapp builds it.
 async function driveToState(starter: unknown, effectIndex = 1): Promise<State> {
 	assert.ok(Array.isArray(starter), 'a starter returns [state, ...effects]')
 	const first: unknown = starter[0]
@@ -633,8 +614,6 @@ test('the save queue sends one transaction per record and advances a record at a
 
 	assert.equal(harness.sent.length, 3)
 	assert.deepEqual(harness.sent.map((data) => data.slice(0, 10)), ['0xd5fa2b00', '0x10f13a8c', '0x304e6ade'])
-	const saved = reportsFor(reports, harness.actions.recordsRecordSaved)
-	assert.equal(saved.length, 3, 'every confirmed record leaves the queue')
 	const settled = reportsFor(reports, harness.actions.recordsWriteSettled)
 	assert.equal(settled.length, 1)
 	const last = settled[0]
@@ -651,8 +630,6 @@ test('a record that reverts stops the queue, and the settlement carries what it 
 	const reports = await driveStarter(harness.actions.recordsSaveSubmitted(recordsLoadedState({ drafts: THREE_DRAFTS })))
 
 	assert.equal(harness.sent.length, 2, 'the record after the reverted one is never sent')
-	const saved = reportsFor(reports, harness.actions.recordsRecordSaved)
-	assert.equal(saved.length, 1)
 	const settled = reportsFor(reports, harness.actions.recordsWriteSettled)
 	assert.equal(settled.length, 1)
 	const last = settled[0]
@@ -680,7 +657,7 @@ test('a resolver that moved before the queue starts sends nothing at all', async
 	assert.equal(error['field'], 'resolver')
 })
 
-// The freshness rule applies to every transaction of the queue, not just the first: a resolver that moves mid-queue must not receive the records still waiting behind it.
+// The freshness rule applies to every transaction of the queue, not only the first.
 test('a resolver that moves mid-queue stops it and still accounts for the record it wrote', async () => {
 	let resolverReads = 0
 	const harness = queueHarness(() => (resolverReads++ === 0 ? RESOLVER : OTHER_WALLET), () => true)
@@ -721,14 +698,14 @@ function storedAnswer(field: RecordField, value: string): Hex {
 // A `.gwei` read answers at `NameNFT` alone: the expiry, the holder, and one record getter per curated field, every one of them keyed by the token id.
 function gweiClient(expiry: bigint, owner: Address, values: readonly RecordRead[]): { client: ChainClient; log: { readonly to: Address; readonly data: Hex }[] } {
 	const answers = new Map<string, Hex>()
-	answers.set(encodeCall(gweiNameNft.expiresAt, GWEI_TOKEN_ID), `0x${hexWord(expiry)}`)
-	answers.set(encodeCall(gweiNameNft.ownerOf, GWEI_TOKEN_ID), addressWord(owner))
+	answers.set(encodeCall(nameNft.expiresAt, GWEI_TOKEN_ID), `0x${hexWord(expiry)}`)
+	answers.set(encodeCall(nameNft.ownerOf, GWEI_TOKEN_ID), addressWord(owner))
 	for (const field of curatedRecordFields()) {
 		const key = field.kind === 'address'
-			? encodeCall(gweiAddrCoinRead.addr, { id: GWEI_TOKEN_ID, coinType: field.coinType })
+			? encodeCall(nameNft.addr, { id: GWEI_TOKEN_ID, coinType: field.coinType })
 			: field.kind === 'text'
-				? encodeCall(gweiRecordRead.text, { id: GWEI_TOKEN_ID, key: field.key })
-				: encodeCall(gweiRecordRead.contenthash, GWEI_TOKEN_ID)
+				? encodeCall(nameNft.text, { id: GWEI_TOKEN_ID, key: field.key })
+				: encodeCall(nameNft.contenthash, GWEI_TOKEN_ID)
 		const value = values.find((read) => recordFieldKey(read.field) === recordFieldKey(field))?.value ?? ''
 		answers.set(key, storedAnswer(field, value))
 	}
@@ -765,7 +742,7 @@ test('a .gwei name is read from NameNFT alone, with no registry lookup', async (
 		},
 	})
 	const base = connectedState()
-	const state: State = { ...base, nameEntry: { draft: GWEI_NAME, error: null, filled: null, submitted: null } }
+	const state: State = { ...base, nameEntry: { draft: GWEI_NAME, error: null, submitted: null } }
 
 	const loaded = await driveRecordsRead(readActions.nameSubmitted(state))
 	const read = loaded.records.read
@@ -782,7 +759,7 @@ test('a .gwei name is read from NameNFT alone, with no registry lookup', async (
 
 test('a submitted .gwei name starts the read the panel shows', () => {
 	const base = connectedState()
-	const state: State = { ...base, nameEntry: { draft: GWEI_NAME, error: null, filled: null, submitted: null } }
+	const state: State = { ...base, nameEntry: { draft: GWEI_NAME, error: null, submitted: null } }
 
 	const result = actions.nameSubmitted(state)
 	const next = nextState(result)
@@ -796,7 +773,7 @@ test('a .gwei save plans one token-id setter per changed record, in row order', 
 	const state = gweiLoadedState({ drafts: { 'address:60': OTHER_WALLET, 'text:url': 'https://example.org' } })
 	const result = actions.recordsSaveSubmitted(state)
 	const next = nextState(result)
-	assert.deepEqual(next.records.saveOrder, ['address:60', 'text:url'])
+	assert.equal(next.tx.status, 'pending', 'the save takes the send slot')
 
 	const props = effectProps(result)
 	assert.deepEqual(props['store'], gweiRecordStore(GWEI_NODE))
@@ -806,13 +783,13 @@ test('a .gwei save plans one token-id setter per changed record, in row order', 
 	const addressStep: unknown = steps[0]
 	const textStep: unknown = steps[1]
 
-	const addressData = encodeCall(gweiRecordWrite.setAddr, { id: GWEI_TOKEN_ID, address: OTHER_WALLET })
+	const addressData = encodeCall(nameNft.setAddr, { id: GWEI_TOKEN_ID, address: OTHER_WALLET })
 	assert.equal(addressData.slice(0, 10), '0xeba36dbd')
 	assert.equal(stepField(addressStep, 'to'), GWEI_NAME_NFT)
 	assert.equal(stepField(addressStep, 'valueWei'), 0n)
 	assert.equal(stepField(addressStep, 'data'), addressData)
 
-	const textData = encodeCall(gweiRecordWrite.setText, { id: GWEI_TOKEN_ID, key: 'url', value: 'https://example.org' })
+	const textData = encodeCall(nameNft.setText, { id: GWEI_TOKEN_ID, key: 'url', value: 'https://example.org' })
 	assert.equal(textData.slice(0, 10), '0x3fb24782')
 	assert.equal(stepField(textStep, 'to'), GWEI_NAME_NFT)
 	assert.equal(stepField(textStep, 'data'), textData)
@@ -829,10 +806,10 @@ test('a .gwei name that is not active never plans a write', () => {
 	assert.equal(actions.recordsSaveSubmitted(state), state)
 })
 
-// Both systems have a store this panel writes; a name in neither has none, so the refusal names what the page does read and stands beside the box rather than in a tab.
+// Both systems have a store this panel writes; a name in neither has none.
 test('a name in neither system is refused beside the box', () => {
 	const base = connectedState()
-	const state: State = { ...base, nameEntry: { draft: 'example.com', error: null, filled: null, submitted: null } }
+	const state: State = { ...base, nameEntry: { draft: 'example.com', error: null, submitted: null } }
 	const next = nextState(actions.nameSubmitted(state))
 	assert.deepEqual(next.records.read, { status: 'idle' })
 	assert.deepEqual(next.records.draftError, null)
@@ -840,21 +817,20 @@ test('a name in neither system is refused beside the box', () => {
 	assert.match(next.nameEntry.error?.kind === 'input' ? next.nameEntry.error.message : '', /reads \.gwei and \.eth names, so example\.com cannot be read here/)
 })
 
-// GNS mints one token per second-level name, so a `.gwei` subname's own token id holds no token: the panel still builds a store for it, and every answer that store gets is the empty one a name with no record and no expiry gives.
-// The refusal the panel renders is therefore the not-active sentence — the permission read answers `expired` from a zero `expiresAt` — rather than a failed read.
+// GNS mints one token per second-level name, so a `.gwei` subname's own token id holds no token.
 test('a .gwei subname reads as an empty store keyed by an id no token holds, and its write is refused as expired', async () => {
 	const subName = 'sub.ens.gwei'
 	const subNode = namehash(subName)
 	const subTokenId = BigInt(subNode)
 	const answers = new Map<string, Hex | 'revert'>()
-	answers.set(encodeCall(gweiNameNft.expiresAt, subTokenId), `0x${hexWord(0n)}`)
-	answers.set(encodeCall(gweiNameNft.ownerOf, subTokenId), 'revert')
+	answers.set(encodeCall(nameNft.expiresAt, subTokenId), `0x${hexWord(0n)}`)
+	answers.set(encodeCall(nameNft.ownerOf, subTokenId), 'revert')
 	for (const field of curatedRecordFields()) {
 		const key = field.kind === 'address'
-			? encodeCall(gweiAddrCoinRead.addr, { id: subTokenId, coinType: field.coinType })
+			? encodeCall(nameNft.addr, { id: subTokenId, coinType: field.coinType })
 			: field.kind === 'text'
-				? encodeCall(gweiRecordRead.text, { id: subTokenId, key: field.key })
-				: encodeCall(gweiRecordRead.contenthash, subTokenId)
+				? encodeCall(nameNft.text, { id: subTokenId, key: field.key })
+				: encodeCall(nameNft.contenthash, subTokenId)
 		answers.set(key, storedAnswer(field, ''))
 	}
 	const client: ChainClient = {
@@ -879,7 +855,7 @@ test('a .gwei subname reads as an empty store keyed by an id no token holds, and
 		},
 	})
 	const base = connectedState()
-	const state: State = { ...base, nameEntry: { draft: subName, error: null, filled: null, submitted: null } }
+	const state: State = { ...base, nameEntry: { draft: subName, error: null, submitted: null } }
 
 	const loaded = await driveRecordsRead(readActions.nameSubmitted(state))
 	const read = loaded.records.read

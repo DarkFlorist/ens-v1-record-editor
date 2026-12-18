@@ -1,11 +1,8 @@
 import { h, text } from 'hyperapp'
 import type { Dispatchable, VNode } from 'hyperapp'
 import type { State } from '../app/state.js'
-import type { AppError, InputFieldName } from '../errors.js'
+import type { AppError } from '../errors.js'
 import { MAX_RENEWAL_YEARS, MIN_RENEWAL_YEARS } from '../tx/build.js'
-
-// `action` is where a refusal that names no control the panel draws for it is rendered, beside the other controls of the body.
-export type DraftErrorPosition = 'duration' | 'action'
 
 function durationErrorId(idPrefix: string): string {
 	return `${idPrefix}-duration-error`
@@ -42,16 +39,12 @@ export function viewPeriodField(props: PeriodFieldProps): VNode<State> {
 	])
 }
 
-// The period is the one refusal of these that has a control: its field points `aria-describedby` at this message, so only that one carries an id, and `idPrefix` is what names it — the prefix the field itself is named by.
-// Every other refusal about a form slice — the name its subject no longer holds, a refusal about the send — has no control in the panel to point at, so it is alert text with no id at all, rendered where the caller draws the body.
-export function viewDraftError(error: AppError | null, position: DraftErrorPosition, idPrefix: string): VNode<State> | null {
+// The period is the one refusal of a form slice that has a control: its field points `aria-describedby` at this message, so only that one carries an id, named by the same `renew` prefix the period field is named by.
+// Every other refusal about the slice — the name its subject no longer holds, a refusal about the send — has no control in the panel to point at, so `action` renders it as alert text with no id at all, where the caller draws the body.
+export function viewDraftError(error: AppError | null, position: 'duration' | 'action'): VNode<State> | null {
 	if (error === null || error.kind !== 'input') return null
-	if (draftErrorPositionOf(error.field) !== position) return null
-	if (position === 'action') return h<State>('p', { class: 'error', role: 'alert' }, text(error.message))
-	return h<State>('p', { class: 'error', id: durationErrorId(idPrefix), role: 'alert' }, text(error.message))
-}
-
-// The period is the only field of a form slice, so it is the only position a message can belong to; everything else belongs to the body.
-function draftErrorPositionOf(field: InputFieldName): DraftErrorPosition {
-	return field === 'duration' ? 'duration' : 'action'
+	if ((error.field === 'duration') !== (position === 'duration')) return null
+	return position === 'duration'
+		? h<State>('p', { class: 'error', id: durationErrorId('renew'), role: 'alert' }, text(error.message))
+		: h<State>('p', { class: 'error', role: 'alert' }, text(error.message))
 }

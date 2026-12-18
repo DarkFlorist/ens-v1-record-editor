@@ -211,7 +211,7 @@ test('a receipt that never arrives reports unconfirmed after the bounded wait', 
 	assert.deepEqual(outcome.status === 'unconfirmed' ? outcome.hashes : ['unexpected'], [hashFor(1)])
 })
 
-// A wait that cannot be scheduled is a port failure like any other: it ends the flow as failed, so the store settles the send slot instead of leaving the transaction pending forever.
+// A wait that cannot be scheduled is a port failure like any other.
 test('a sleep that rejects ends the flow as failed instead of leaving it pending', async () => {
 	const { ports, recorded } = createPorts({
 		readReceipt: async () => null,
@@ -231,7 +231,7 @@ test('a sleep that rejects ends the flow as failed instead of leaving it pending
 	assert.equal(recorded.sleeps.length, 1)
 })
 
-// The epoch probe is a port like the reads beside it: one that throws must end the flow as failed, because a rejection here would skip the runner's settlement dispatch and leave the transaction pending with the send slot held.
+// The epoch probe is a port like the reads beside it: one that throws must end the flow as failed.
 test('an epoch probe that throws before a step ends the flow as failed and sends nothing', async () => {
 	const { ports, recorded } = createPorts({
 		isCurrentEpoch: () => {
@@ -251,7 +251,7 @@ test('an epoch probe that throws before a step ends the flow as failed and sends
 	assert.equal(recorded.sends.length, 0)
 })
 
-// The second probe sits inside the receipt wait, after a transaction was already sent: it ends the flow as failed and carries the hash it mined, so the store reports what was sent rather than a flow that vanished.
+// The second probe sits inside the receipt wait, after a transaction was already sent.
 test('an epoch probe that throws during the receipt wait keeps the hash it already sent', async () => {
 	let probes = 0
 	const { ports, recorded } = createPorts({
@@ -275,7 +275,7 @@ test('an epoch probe that throws during the receipt wait keeps the hash it alrea
 	assert.equal(recorded.sleeps.length, 0)
 })
 
-// The other failure that carries a hash: the first step confirmed and the second never reached the wallet. Nothing is in doubt about the hash it reports, which is what lets a panel say the approval landed.
+// The other failure that carries a hash: the first step confirmed and the second never reached the wallet.
 test('a step that fails after the previous receipt confirmed reports the hash it confirmed', async () => {
 	const { ports, recorded } = createPorts({
 		call: async (request) => {
@@ -292,7 +292,7 @@ test('a step that fails after the previous receipt confirmed reports the hash it
 	assert.equal(recorded.receiptHashes.length, 1)
 })
 
-// The wallet took the renewal's request and answered with something that was not a hash. The app has no hash to follow and no fact saying the wallet did not broadcast it, so the step it stopped at is the one that may still be mined, which is what a panel needs to keep off the claim that the renewal was never sent.
+// The wallet took the renewal's request and answered with something that was not a hash.
 test('a send the wallet answers without a hash leaves the step it stopped at possibly broadcast', async () => {
 	const { ports, recorded } = createPorts({
 		sendTransaction: async (request) => {
@@ -333,7 +333,7 @@ test('a flow whose epoch has moved on sends nothing', async () => {
 	assert.equal(recorded.sends.length, 0)
 })
 
-// The dry run is a round trip to the wallet's node, so a flow can be superseded while it is in flight: the store has already told the user the flow stopped, and a step handed to the wallet after that would be a transaction nothing on screen claims.
+// The dry run is a round trip to the wallet's node, so a flow can be superseded while it is in flight.
 test('a flow superseded during the dry run never hands the step to the wallet', async () => {
 	let epoch = 1
 	const { ports, recorded } = createPorts({

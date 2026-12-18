@@ -1,3 +1,4 @@
+import type { ReadCallRequest, TransactionReceipt } from '../chain/chain-client.js'
 import type { Address, Hex } from '../ens/addresses.js'
 import type { AppError } from '../errors.js'
 import { toAppError } from '../errors.js'
@@ -9,25 +10,11 @@ export const RECEIPT_POLL_INTERVAL_MILLIS = 12_000
 // Five minutes is 25 blocks: long enough for a congested chain, short enough to report a stuck transaction instead of leaving the flow pending indefinitely.
 export const RECEIPT_TIMEOUT_MILLIS = 300_000
 
-export type TxCallRequest = {
-	readonly from: Address
-	readonly to: Address
-	readonly data: Hex
-	readonly valueWei: bigint
-	readonly blockNumber?: bigint | undefined
-}
-
-export type TxSendRequest = {
-	readonly from: Address
-	readonly to: Address
-	readonly data: Hex
-	readonly valueWei: bigint
-}
-
-export type TxReceipt = {
-	readonly blockNumber: bigint
-	readonly succeeded: boolean
-}
+// A step's dry run and its send are the chain client's own request shape, so the executor hands a step over as it built it and the wallet adapter maps it onto the provider.
+// A send is that request without a block tag, with the two fields a transaction cannot leave out: the account it comes from, and the value it carries.
+export type TxCallRequest = ReadCallRequest
+export type TxSendRequest = Omit<ReadCallRequest, 'blockNumber'> & { readonly from: Address; readonly valueWei: bigint }
+export type TxReceipt = TransactionReceipt
 
 export type TxExecutorPorts = {
 	readonly call: (request: TxCallRequest) => Promise<Hex>
@@ -48,16 +35,18 @@ export type FailedStep = 'before-send' | 'send-unreported' | 'receipt-unknown'
 // `reverted` is a mined failure: the transaction is on chain, gas was spent, and `reason` is what the chain said (null when it said nothing).
 // `failed` means nothing was mined for the step that failed — a dry run the chain would revert, or a send or read the transport could not complete — so that step cost no gas.
 // `failedStep` is what such a failure leaves established about the step it interrupted, which is what keeps a panel from stating that a transaction was not sent when the wallet may still send it.
-// `hashes` holds one hash per step sent, in send order, so it is the plan's steps up to the one the flow stopped at and `hashes[i]` is step `i`.
-export type TxOutcome =
-	| { readonly status: 'confirmed'; readonly hashes: readonly Hex[] }
-	| { readonly status: 'reverted'; readonly hashes: readonly Hex[]; readonly reason: string | null }
-	| { readonly status: 'rejected'; readonly hashes: readonly Hex[] }
-	| { readonly status: 'failed'; readonly hashes: readonly Hex[]; readonly error: AppError; readonly failedStep: FailedStep }
-	| { readonly status: 'unconfirmed'; readonly hashes: readonly Hex[] }
-	| { readonly status: 'replaced'; readonly hashes: readonly Hex[] }
-	| { readonly status: 'stale'; readonly hashes: readonly Hex[] }
-	| { readonly status: 'busy' }
+type StepOutcome =
+	| { readonly status: 'confirmed' }
+	| { readonly status: 'reverted'; readonly reason: string | null }
+	| { readonly status: 'rejected' }
+	| { readonly status: 'failed'; readonly error: AppError; readonly failedStep: FailedStep }
+	| { readonly status: 'unconfirmed' }
+	| { readonly status: 'replaced' }
+	| { readonly status: 'stale' }
+
+// Every step's outcome carries the hashes the flow has so far, in send order: it is the plan's steps up to the one the flow stopped at, and `hashes[i]` is step `i`.
+// `busy` is the one outcome that never started a step, so it is the one with no hash list.
+export type TxOutcome = (StepOutcome & { readonly hashes: readonly Hex[] }) | { readonly status: 'busy' }
 
 export type TxExecutionRequest = {
 	readonly from: Address
@@ -68,15 +57,6 @@ export type TxExecutionRequest = {
 export type TxExecutor = {
 	readonly execute: (request: TxExecutionRequest) => Promise<TxOutcome>
 }
-
-type StepOutcome =
-	| { readonly status: 'confirmed' }
-	| { readonly status: 'reverted'; readonly reason: string | null }
-	| { readonly status: 'rejected' }
-	| { readonly status: 'failed'; readonly error: AppError; readonly failedStep: FailedStep }
-	| { readonly status: 'unconfirmed' }
-	| { readonly status: 'replaced' }
-	| { readonly status: 'stale' }
 
 type ReplacementCheck =
 	| { readonly verdict: 'pending'; readonly transactionNonce: bigint | null }
@@ -214,21 +194,5 @@ async function settleReceipt(ports: TxExecutorPorts, from: Address, step: TxStep
 }
 
 function withHashes(outcome: StepOutcome, hashes: readonly Hex[]): TxOutcome {
-	switch (outcome.status) {
-		case 'confirmed':
-			return { status: 'confirmed', hashes }
-		case 'reverted':
-			return { status: 'reverted', hashes, reason: outcome.reason }
-		case 'rejected':
-			return { status: 'rejected', hashes }
-		case 'failed':
-			// Every hash before the last had a receipt this flow read as confirmed before it asked for the next step, while the last hash is the step the failure may have interrupted: `receipt-unknown` is exactly the case where that receipt was never read, so the failure leaves that one hash in doubt as well as the step it stopped at.
-			return { status: 'failed', hashes, error: outcome.error, failedStep: outcome.failedStep }
-		case 'unconfirmed':
-			return { status: 'unconfirmed', hashes }
-		case 'replaced':
-			return { status: 'replaced', hashes }
-		case 'stale':
-			return { status: 'stale', hashes }
-	}
+	return { ...outcome, hashes }
 }

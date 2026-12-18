@@ -5,7 +5,7 @@ export function formatChainId(chainId: bigint): string {
 	return chainId.toString()
 }
 
-// Truncated toward zero rather than rounded, so a printed price is never more than the user pays, and cut at six digits because 0.000001 is one USDC base unit, the finest step a USDC amount moves in, and because `formatEth` shares that cut so a wei figure never prints finer than a USDC one (docs/STYLE.md, section 6.5).
+// Truncated toward zero rather than rounded, so a printed price is never more than the user pays, and cut at six digits because 0.000001 is one USDC base unit, the finest step a USDC amount moves in, and because `formatEth` shares that cut so a wei figure never prints finer than a USDC one.
 const MAX_FRACTION_DIGITS = 6
 
 export function formatUnits(value: bigint, decimals: number): string {
@@ -52,7 +52,7 @@ export function formatDays(seconds: bigint): string {
 export function errorText(error: AppError): string {
 	switch (error.kind) {
 		case 'rejected':
-			return 'The wallet cancelled the request.'
+			return 'Your wallet cancelled the request.'
 		case 'input':
 			return error.message
 		case 'timeout':

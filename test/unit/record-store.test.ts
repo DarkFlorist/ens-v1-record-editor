@@ -4,7 +4,7 @@ import { ethRecordStore, gweiRecordStore, recordOwnerRead, recordReadRequest, re
 import type { RecordCall, RecordStore, RecordStoreError } from '../../src/ens/record-store.js'
 import type { Address, Hex } from '../../src/ens/addresses.js'
 import { GWEI_NAME_NFT, ZERO_ADDRESS } from '../../src/ens/addresses.js'
-import { COIN_ETH, COIN_SOL, encodeCoinAddress, lookupCoin } from '../../src/ens/coins.js'
+import { COIN_ETH, encodeCoinAddress, lookupCoin } from '../../src/ens/coins.js'
 import { namehash, parseName, tokenIdFor } from '../../src/ens/names.js'
 import { CONTENT_HASH_BYTES_TEXT } from '../../src/ens/records.js'
 import type { RecordChange, RecordField } from '../../src/ens/records.js'
@@ -21,16 +21,18 @@ const GWEI_STORE = gweiRecordStore(GWEI_NODE)
 
 const WALLET: Address = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'
 const OWNER: Address = '0xd8da6bf26964af9d7eed9e03e53415d37aa96045'
+// Solana's coin type, written here as a literal so a curated coin moving to another number fails in this file.
+const SOL_COIN_TYPE = 501n
 const SOL_ADDRESS = '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM'
 const SOL_BYTES = solanaBytes()
 const CONTENTHASH_BYTES: Hex = '0xe30101701220'
 
 const ETH_ADDRESS_FIELD: RecordField = { kind: 'address', coinType: COIN_ETH }
-const SOL_FIELD: RecordField = { kind: 'address', coinType: COIN_SOL }
+const SOL_FIELD: RecordField = { kind: 'address', coinType: SOL_COIN_TYPE }
 const TEXT_FIELD: RecordField = { kind: 'text', key: 'com.twitter' }
 const CONTENTHASH_FIELD: RecordField = { kind: 'contenthash' }
 
-// The helpers below lay the ABI arguments out by hand, so a case states the calldata it expects rather than a second call to the encoder that produced it.
+// The helpers below lay the ABI arguments out by hand.
 function word(value: bigint): string {
 	return value.toString(16).padStart(64, '0')
 }
@@ -58,14 +60,13 @@ function dynamicString(value: string): Hex {
 	return `0x${word(0x20n)}${word(BigInt((bytes.length - 2) / 2))}${hexWord(bytes)}`
 }
 
-// The recorded literals are the check, not the signature: `0x724474cd` for `addr(uint256,uint256)` and `0xcb323d76` for `contenthash(uint256)` are what `docs/RESEARCH.md` section 13 records and section 16 measured live, and `0x308e3386` for `text(uint256,string)` is section 6's.
-// `selectorOfSignature` stays beside them, so a case fails when its signature and its literal disagree, and it is the whole answer for the selectors no document records.
+// The recorded literals are the check, not the signature: `0x724474cd` for `addr(uint256,uint256)` and `0xcb323d76` for `contenthash(uint256)` are what.
 function selectorOfSignature(signature: string): Hex {
 	return `0x${keccak256Hex(signature).slice(2, 10)}`
 }
 
 function solanaBytes(): Hex {
-	const encoded = encodeCoinAddress(lookupCoin(COIN_SOL), SOL_ADDRESS)
+	const encoded = encodeCoinAddress(lookupCoin(SOL_COIN_TYPE), SOL_ADDRESS)
 	if (!encoded.ok) throw new Error(encoded.error.message)
 	return encoded.value.addressBytes
 }
@@ -85,7 +86,7 @@ test('a .gwei store derives its token id from the node it was built with, and an
 	assert.equal(recordStoreAddress(GWEI_STORE), GWEI_NAME_NFT)
 })
 
-// The id a `.gwei` record is written by and the id a renewal keys on are one figure, `uint256(namehash(fullName))` (docs/RESEARCH.md, section 6.1), so a change to either derivation fails here instead of shipping two ids for one name.
+// The id a `.gwei` record is written by and the id a renewal keys on are one figure, `uint256(namehash(fullName))`.
 test('the .gwei store and tokenIdFor derive the same token id from one name', () => {
 	assert.equal(GWEI_STORE.tokenId, TOKEN_ID)
 	for (const name of ['alice.gwei', 'ens.gwei']) {
@@ -133,7 +134,7 @@ const READ_CASES: readonly ReadCase[] = [
 		signature: 'addr(bytes32,uint256)',
 		selector: '0xf1cb7e06',
 		to: RESOLVER,
-		data: `0xf1cb7e06${NODE.slice(2)}${word(COIN_SOL)}`,
+		data: `0xf1cb7e06${NODE.slice(2)}${word(SOL_COIN_TYPE)}`,
 		answer: dynamicBytes(SOL_BYTES),
 		value: SOL_ADDRESS,
 	},
@@ -177,7 +178,7 @@ const READ_CASES: readonly ReadCase[] = [
 		signature: 'addr(uint256,uint256)',
 		selector: '0x724474cd',
 		to: GWEI_NAME_NFT,
-		data: `0x724474cd${word(TOKEN_ID)}${word(COIN_SOL)}`,
+		data: `0x724474cd${word(TOKEN_ID)}${word(SOL_COIN_TYPE)}`,
 		answer: dynamicBytes(SOL_BYTES),
 		value: SOL_ADDRESS,
 	},
@@ -229,8 +230,7 @@ test('an unset ETH address reads as no value in both systems', () => {
 	assert.equal(recordReadRequest(GWEI_STORE, ETH_ADDRESS_FIELD, null).decode(dynamicBytes(ZERO_ADDRESS)), '')
 })
 
-// `NameNFT`'s multicoin getter answers the token owner when no ETH address record is set, so an answer equal to the owner is not a value the name holds (docs/RESEARCH.md, section 13.2).
-// The correction is inside the request, so a caller cannot decode this row without handing over the owner the store asked for.
+// `NameNFT`'s multicoin getter answers the token owner when no ETH address record is set.
 test('a .gwei ETH address that reads back as the token owner reads as unset', () => {
 	const answered = dynamicBytes(OWNER)
 	assert.equal(recordReadRequest(GWEI_STORE, ETH_ADDRESS_FIELD, OWNER).decode(answered), '')
@@ -262,7 +262,7 @@ test('an unset coin, text or contenthash record reads as no value in both system
 	assert.equal(recordReadRequest(GWEI_STORE, CONTENTHASH_FIELD, null).decode(dynamicBytes('0x')), '')
 })
 
-// A record read that answered nothing must fail the read: an answer decoded to the empty value would be indistinguishable from a record the name does not hold.
+// A record read that answered nothing must fail the read: an answer decoded to the empty value would be indistinguishable from a record the name does.
 test('an answer that is not the output its function declares fails the read instead of reading as unset', () => {
 	for (const store of [ETH_STORE, GWEI_STORE]) {
 		for (const field of [ETH_ADDRESS_FIELD, SOL_FIELD, TEXT_FIELD, CONTENTHASH_FIELD]) {
@@ -298,7 +298,7 @@ const WRITE_CASES: readonly WriteCase[] = [
 		signature: 'setAddr(bytes32,uint256,bytes)',
 		selector: '0x8b95dd71',
 		to: RESOLVER,
-		data: `0x8b95dd71${NODE.slice(2)}${word(COIN_SOL)}${word(0x60n)}${word(32n)}${hexWord(SOL_BYTES)}`,
+		data: `0x8b95dd71${NODE.slice(2)}${word(SOL_COIN_TYPE)}${word(0x60n)}${word(32n)}${hexWord(SOL_BYTES)}`,
 	},
 	{
 		what: 'the .eth text write sends setText(bytes32,string,string) to the resolver',
@@ -334,7 +334,7 @@ const WRITE_CASES: readonly WriteCase[] = [
 		signature: 'setAddrForCoin(uint256,uint256,bytes)',
 		selector: selectorOfSignature('setAddrForCoin(uint256,uint256,bytes)'),
 		to: GWEI_NAME_NFT,
-		data: `${selectorOfSignature('setAddrForCoin(uint256,uint256,bytes)')}${word(TOKEN_ID)}${word(COIN_SOL)}${word(0x60n)}${word(32n)}${hexWord(SOL_BYTES)}`,
+		data: `${selectorOfSignature('setAddrForCoin(uint256,uint256,bytes)')}${word(TOKEN_ID)}${word(SOL_COIN_TYPE)}${word(0x60n)}${word(32n)}${hexWord(SOL_BYTES)}`,
 	},
 	{
 		what: 'the .gwei text write sends setText(uint256,string,string) to NameNFT',
@@ -370,7 +370,7 @@ test('a clearing value writes the zero address or empty bytes', () => {
 	const ethAddress = encoded(recordWriteRequest(ETH_STORE, { field: ETH_ADDRESS_FIELD, value: '' }))
 	assert.equal(ethAddress.data, `0xd5fa2b00${NODE.slice(2)}${addressWord(ZERO_ADDRESS)}`)
 	const coinAddress = encoded(recordWriteRequest(GWEI_STORE, { field: SOL_FIELD, value: '' }))
-	assert.equal(coinAddress.data, `${selectorOfSignature('setAddrForCoin(uint256,uint256,bytes)')}${word(TOKEN_ID)}${word(COIN_SOL)}${word(0x60n)}${word(0n)}`)
+	assert.equal(coinAddress.data, `${selectorOfSignature('setAddrForCoin(uint256,uint256,bytes)')}${word(TOKEN_ID)}${word(SOL_COIN_TYPE)}${word(0x60n)}${word(0n)}`)
 	const contenthash = encoded(recordWriteRequest(ETH_STORE, { field: CONTENTHASH_FIELD, value: '' }))
 	assert.equal(contenthash.data, `0x304e6ade${NODE.slice(2)}${word(0x40n)}${word(0n)}`)
 })
@@ -379,16 +379,16 @@ test('a value no setter can carry is refused with the record field and the same 
 	const ethMessage = 'Type an Ethereum address as 0x followed by 40 hex characters.'
 	assert.deepEqual(recordWriteRequest(ETH_STORE, { field: ETH_ADDRESS_FIELD, value: 'alice.eth' }), { ok: false, error: { kind: 'input', field: 'records', message: ethMessage } })
 	assert.deepEqual(recordWriteRequest(GWEI_STORE, { field: ETH_ADDRESS_FIELD, value: 'alice.eth' }), { ok: false, error: { kind: 'input', field: 'records', message: ethMessage } })
-	// No page draft reaches this branch: a content-hash draft goes through `canonicalRecordValue` first, which answers a CID as its bytes and refuses a URI that carries none, so the store's sentence guards a write request built from anywhere else.
+	// No page draft reaches this branch: a content-hash draft goes through `canonicalRecordValue` first.
 	assert.deepEqual(recordWriteRequest(ETH_STORE, { field: CONTENTHASH_FIELD, value: 'ipfs://alice' }), { ok: false, error: { kind: 'input', field: 'records', message: CONTENT_HASH_BYTES_TEXT } })
-	// The coin's own decoder refuses the value, so the store and the editor raise one sentence for the kind rather than one each, and it names the coin the row is about.
+	// The coin's own decoder refuses the value, so the store and the editor raise one sentence for the kind rather than one each.
 	assert.deepEqual(recordWriteRequest(GWEI_STORE, { field: SOL_FIELD, value: 'not hex' }), { ok: false, error: { kind: 'input', field: 'records', message: 'Type an address for this coin. This is the SOL record, coin type 501.' } })
 })
 
 test('the .eth probes ask one setter per field, each with its clearing value', () => {
 	assert.deepEqual(recordWriteProbes(ETH_STORE, [ETH_ADDRESS_FIELD, SOL_FIELD, TEXT_FIELD, CONTENTHASH_FIELD]), [
 		{ to: RESOLVER, data: `0xd5fa2b00${NODE.slice(2)}${addressWord(ZERO_ADDRESS)}` },
-		{ to: RESOLVER, data: `0x8b95dd71${NODE.slice(2)}${word(COIN_SOL)}${word(0x60n)}${word(0n)}` },
+		{ to: RESOLVER, data: `0x8b95dd71${NODE.slice(2)}${word(SOL_COIN_TYPE)}${word(0x60n)}${word(0n)}` },
 		{ to: RESOLVER, data: `0x10f13a8c${NODE.slice(2)}${word(0x60n)}${word(0xa0n)}${stringTail('com.twitter')}${stringTail('')}` },
 		{ to: RESOLVER, data: `0x304e6ade${NODE.slice(2)}${word(0x40n)}${word(0n)}` },
 	])

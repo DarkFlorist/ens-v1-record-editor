@@ -1,6 +1,5 @@
-// The selectors these tables declare are copies of the literals `docs/RESEARCH.md` records, and nothing in this repository reads that document to compare them.
 // `test/unit/abi.test.ts` pins each entry it drives with a case, `keccak256(signature)[0:4]` against the recorded selector and the encoded calldata against that selector.
-// Three entries rest on less than that: `GWEI_ADDR_COIN_WRITE_ABI`'s `setAddrForCoin` derives its selector from the signature, because no call has exercised it live (docs/RESEARCH.md, open question 7); the `.gwei` `ownerOf` encodes no case of its own, so only the wrapper's `ownerOf(uint256)` case covers its signature; and `PaymentTokenNotSupported` is reached only through a copied revert payload.
+// Three entries rest on less than that: `GWEI_ABI`'s `setAddrForCoin` derives its selector from the signature, because no call has exercised it live; `GWEI_ABI`'s `ownerOf` encodes no case of its own, so only the wrapper's `ownerOf(uint256)` case covers its signature; and `PaymentTokenNotSupported` is reached only through a copied revert payload.
 
 const RENEWAL_REQUEST_COMPONENTS = [
 	{ name: 'label', type: 'string' },
@@ -90,7 +89,7 @@ export const USDC_ABI = [
 	},
 ] as const
 
-// The `BaseRegistrar` this ABI reads is the literal `BASE_REGISTRAR` carries in `ens/addresses.ts`, and `docs/RESEARCH.md` section 11.9 records the transcription slip that literal corrects.
+// The `BaseRegistrar` this ABI reads is the literal `BASE_REGISTRAR` carries in `ens/addresses.ts`, which `test/unit/addresses.test.ts` pins against the mainnet address.
 // The registrar's `ownerOf` reverts once a name has expired, so it is never a liveness or holder read and is not carried: a handle no code calls would advertise a capability this app deliberately avoids.
 export const BASE_REGISTRAR_ABI = [
 	{
@@ -130,9 +129,11 @@ export const NAME_WRAPPER_ABI = [
 	},
 ] as const
 
-// The `PublicResolver` read interface: the resolver a read goes to is the one `Registry.resolver(node)` reports rather than a hardcoded address (docs/RESEARCH.md, section 4.4).
-// The resolver is split into fragments because an ABI-to-method map is keyed by function name: `addr(bytes32)` and `addr(bytes32,uint256)` cannot live in one map, and neither can the two `setAddr` overloads.
-export const RESOLVER_RECORD_READ_ABI = [
+// The `PublicResolver` interface: the resolver a read or a write goes to is the one `Registry.resolver(node)` reports rather than a hardcoded address.
+// One table carries the node-keyed reads and the node-keyed writes, because an ABI-to-method map is keyed by function name and none of those five names collides.
+// The overloads that do collide stay in tables of their own: `addr(bytes32)` here and `addr(bytes32,uint256)` in `RESOLVER_ADDR_COIN_ABI`, and the two `setAddr` overloads in `RESOLVER_SET_ADDR_ABI` and `RESOLVER_SET_ADDR_COIN_ABI`.
+// The resolver's own `multicall` is deliberately absent: one record is one transaction, and a batched write would hide how many prompts and how much gas a save costs.
+export const RESOLVER_ABI = [
 	{
 		type: 'function',
 		name: 'addr',
@@ -156,6 +157,27 @@ export const RESOLVER_RECORD_READ_ABI = [
 		stateMutability: 'view',
 		inputs: [{ name: 'node', type: 'bytes32' }],
 		outputs: [{ type: 'bytes' }],
+	},
+	{
+		type: 'function',
+		name: 'setText',
+		stateMutability: 'nonpayable',
+		inputs: [
+			{ name: 'node', type: 'bytes32' },
+			{ name: 'key', type: 'string' },
+			{ name: 'value', type: 'string' },
+		],
+		outputs: [],
+	},
+	{
+		type: 'function',
+		name: 'setContenthash',
+		stateMutability: 'nonpayable',
+		inputs: [
+			{ name: 'node', type: 'bytes32' },
+			{ name: 'hash', type: 'bytes' },
+		],
+		outputs: [],
 	},
 ] as const
 
@@ -199,33 +221,12 @@ export const RESOLVER_SET_ADDR_COIN_ABI = [
 	},
 ] as const
 
-// The resolver's own `multicall` is deliberately absent: one record is one transaction, and a batched write would hide how many prompts and how much gas a save costs.
-export const RESOLVER_WRITE_ABI = [
-	{
-		type: 'function',
-		name: 'setText',
-		stateMutability: 'nonpayable',
-		inputs: [
-			{ name: 'node', type: 'bytes32' },
-			{ name: 'key', type: 'string' },
-			{ name: 'value', type: 'string' },
-		],
-		outputs: [],
-	},
-	{
-		type: 'function',
-		name: 'setContenthash',
-		stateMutability: 'nonpayable',
-		inputs: [
-			{ name: 'node', type: 'bytes32' },
-			{ name: 'hash', type: 'bytes' },
-		],
-		outputs: [],
-	},
-] as const
-
-// `renew(uint256)` is keyed by the token id, which is `uint256(namehash(fullName))`, and `getFee` is keyed by the label's byte length.
-export const GWEI_NAME_NFT_ABI = [
+// The `.gwei` / GNS system is one contract, `NameNFT`, and one table carries every call this app makes to it: it holds the name as a token, its records, and its reverse surface, and no name below collides with another.
+// Every entry is keyed by the token id `uint256(namehash(fullName))`, except the reads that price by label byte length (`getFee`) and the reverse surface (`reverseResolve`), which take an address.
+// The content-hash, text and `address:60` reads were measured live on 2026-11-26, at `0xcb323d76`, `0x308e3386` and `0x724474cd`; the setters and the reverse surface rest on the verified source and the recorded signatures, and `test/unit/abi.test.ts` pins their calldata.
+// `NameNFT` is its own record store — there is no registry to ask for a resolver — and its setters take no value and are callable by the token's owner alone: an approval on the token is not a permission to write its records, and a name that is not active — grace included — makes them revert.
+// `setPrimaryName` reads a token id of `0` as a clear and may be called by the token's owner or by the address the token resolves to; `reverseResolve` answers an empty string for a name that is unset, inactive, or whose ETH record does not point back at the address asked about, which is why a primary name is never shown without a forward cross-check.
+export const GWEI_ABI = [
 	{
 		type: 'function',
 		name: 'ownerOf',
@@ -254,12 +255,6 @@ export const GWEI_NAME_NFT_ABI = [
 		inputs: [{ name: 'labelByteLength', type: 'uint256' }],
 		outputs: [{ type: 'uint256' }],
 	},
-] as const
-
-// `.gwei` records are read through `NameNFT`'s own token-id getters rather than the ENS resolver profile: `text(uint256,string)` here, `contenthash(uint256)` here, and the multicoin `addr(uint256,uint256)` in `GWEI_ADDR_COIN_READ_ABI` that answers the ETH address at coin type 60 (docs/RESEARCH.md, section 6).
-// All three selectors are recorded and were measured live: the section 16 `ens.gwei` run of 2026-11-26 read the content hash, the six curated text keys and the `address:60` row through them, at `0xcb323d76`, `0x308e3386` and `0x724474cd`.
-// The writes in `GWEI_RECORD_WRITE_ABI` are the untested half of that section: their selectors rest on the signature and the verified source, and `test/unit/abi.test.ts` pins their calldata, because no `.gwei` record write has been sent (open question 10).
-export const GWEI_RECORD_READ_ABI = [
 	{
 		type: 'function',
 		name: 'text',
@@ -277,9 +272,6 @@ export const GWEI_RECORD_READ_ABI = [
 		inputs: [{ name: 'id', type: 'uint256' }],
 		outputs: [{ type: 'bytes' }],
 	},
-] as const
-
-export const GWEI_ADDR_COIN_READ_ABI = [
 	{
 		type: 'function',
 		name: 'addr',
@@ -290,11 +282,6 @@ export const GWEI_ADDR_COIN_READ_ABI = [
 		],
 		outputs: [{ type: 'bytes' }],
 	},
-] as const
-
-// `NameNFT` is its own record store — there is no registry to ask for a resolver — so these setters are keyed by the token id rather than by a `bytes32` node (docs/RESEARCH.md, section 6).
-// They take no value and are callable by the token's owner alone: an approval on the token is not a permission to write its records, and a name that is not active — grace included — makes them revert.
-export const GWEI_RECORD_WRITE_ABI = [
 	{
 		type: 'function',
 		name: 'setAddr',
@@ -302,6 +289,17 @@ export const GWEI_RECORD_WRITE_ABI = [
 		inputs: [
 			{ name: 'id', type: 'uint256' },
 			{ name: 'address', type: 'address' },
+		],
+		outputs: [],
+	},
+	{
+		type: 'function',
+		name: 'setAddrForCoin',
+		stateMutability: 'nonpayable',
+		inputs: [
+			{ name: 'id', type: 'uint256' },
+			{ name: 'coinType', type: 'uint256' },
+			{ name: 'addressBytes', type: 'bytes' },
 		],
 		outputs: [],
 	},
@@ -326,26 +324,6 @@ export const GWEI_RECORD_WRITE_ABI = [
 		],
 		outputs: [],
 	},
-] as const
-
-// Every coin other than ETH is written by this one setter, in a fragment of its own the way the resolver's coin setter is.
-export const GWEI_ADDR_COIN_WRITE_ABI = [
-	{
-		type: 'function',
-		name: 'setAddrForCoin',
-		stateMutability: 'nonpayable',
-		inputs: [
-			{ name: 'id', type: 'uint256' },
-			{ name: 'coinType', type: 'uint256' },
-			{ name: 'addressBytes', type: 'bytes' },
-		],
-		outputs: [],
-	},
-] as const
-
-// The `.gwei` reverse surface, all of it on the same `NameNFT` contract: `setPrimaryName` takes a token id and reads `0` as a clear, and may be called by the token's owner or by the address the token resolves to.
-// `reverseResolve` answers an empty string for a name that is unset, inactive, or whose ETH record does not point back at the address asked about, which is why a primary name is never shown without a forward cross-check.
-export const GWEI_REVERSE_ABI = [
 	{
 		type: 'function',
 		name: 'setPrimaryName',
@@ -387,7 +365,7 @@ export const REVERSE_REGISTRAR_ABI = [
 	},
 ] as const
 
-// A primary name is read from the resolver the registry reports for the account's own reverse node, never from the registrar, which only writes: `name(bytes32)` is the `PublicResolver` read `docs/RESEARCH.md` section 4.4 records, aimed at that node.
+// A primary name is read from the resolver the registry reports for the account's own reverse node, never from the registrar, which only writes: `name(bytes32)` is the `PublicResolver` read aimed at that reverse node.
 export const REVERSE_RESOLVER_ABI = [
 	{
 		type: 'function',
@@ -398,7 +376,7 @@ export const REVERSE_RESOLVER_ABI = [
 	},
 ] as const
 
-// ENSv2's `.eth` registry, read for the migration check and nothing else: `getStatus(uint256)` answers one word for a label's id, and it is preferred to the struct-returning `getState(uint256)`, whose fields this app would have to trust without ever showing (docs/RESEARCH.md, section 17).
+// ENSv2's `.eth` registry, read for the migration check and nothing else: `getStatus(uint256)` answers one word for a label's id, and it is preferred to the struct-returning `getState(uint256)`, whose fields this app would have to trust without ever showing.
 // The selector was measured live against the deployed registry on 2026-11-27, and `test/unit/abi.test.ts` pins it beside its signature.
 export const ENS_V2_ETH_REGISTRY_ABI = [
 	{

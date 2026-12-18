@@ -24,52 +24,53 @@ function readJson(path) {
 	}
 }
 
-// `engines.bun` is the one home of the version floor: a package manager reads it, `README.md` restates it, and this check enforces it, so an older Bun is refused here rather than at the first script whose syntax it cannot run.
-function minimumBunVersion(packageJson) {
+// `engines.bun` is the one home of the version floor: a package manager reads it and this check enforces it, so an older Bun is refused here rather than at the first script whose syntax it cannot run.
+function bunFloor(packageJson) {
 	const engines = isRecord(packageJson) && isRecord(packageJson.engines) ? packageJson.engines : null
 	const requirement = engines === null ? undefined : engines.bun
 	if (typeof requirement !== 'string') fail('package.json declares no "engines.bun" requirement, so this script has no version floor to enforce')
-	const matched = /^>=\s*(\d+)\.(\d+)\.(\d+)$/.exec(requirement.trim())
-	if (matched === null) fail(`package.json declares "engines.bun": "${requirement}", which this check cannot read as ">=<major>.<minor>.<patch>"; write the floor in that form so the check, the README and a package manager all read the same value`)
-	return { text: `${matched[1]}.${matched[2]}.${matched[3]}`, parts: [Number(matched[1]), Number(matched[2]), Number(matched[3])] }
+	const matched = /^>=\s*(\d+\.\d+\.\d+)$/.exec(requirement.trim())
+	if (matched === null) fail(`package.json declares "engines.bun": "${requirement}", which this check reads only as ">=<major>.<minor>.<patch>"`)
+	const text = matched[1]
+	return { text, fields: text.split('.').map(Number) }
 }
 
-function foundBunVersion(version) {
+function versionFields(version) {
 	const matched = /^(\d+)\.(\d+)\.(\d+)/.exec(version)
-	if (matched === null) fail(`this Bun reports its version as "${version}", which this check cannot compare with "engines.bun"`)
-	return [Number(matched[1]), Number(matched[2]), Number(matched[3])]
+	return matched === null ? null : [Number(matched[1]), Number(matched[2]), Number(matched[3])]
 }
 
 // Field by field numerically, because comparing the strings would call `1.3.9` newer than `1.3.14`.
-function isOlderThan(found, required) {
-	for (let index = 0; index < required.length; index += 1) {
-		if (found[index] > required[index]) return false
-		if (found[index] < required[index]) return true
+function isOlderThan(found, floor) {
+	for (let index = 0; index < floor.length; index += 1) {
+		if (found[index] !== floor[index]) return found[index] < floor[index]
 	}
 	return false
 }
 
 const bunVersion = process.versions.bun
 if (bunVersion === undefined) {
-	fail('this project requires the Bun runtime and this script is running under a different one, so nothing can be installed or vendored here; install Bun, whose version floor package.json "engines.bun" states, then run "bun run setup"')
+	fail('this project requires the Bun runtime and this script is running under a different one; install Bun, whose version floor package.json "engines.bun" states, then run "bun run setup"')
 }
 
-const minimumBun = minimumBunVersion(readJson(PACKAGE_FILE))
-if (isOlderThan(foundBunVersion(bunVersion), minimumBun.parts)) {
-	fail(`this project needs Bun ${minimumBun.text} or newer and this is Bun ${bunVersion}; package.json "engines.bun" and README.md both state that floor, so upgrade Bun and run "bun run setup" again`)
+const minimum = bunFloor(readJson(PACKAGE_FILE))
+const installed = versionFields(bunVersion)
+if (installed === null) fail(`this Bun reports its version as "${bunVersion}", which this check cannot compare with "engines.bun"`)
+if (isOlderThan(installed, minimum.fields)) {
+	fail(`this project needs Bun ${minimum.text} or newer and this is Bun ${bunVersion}; upgrade Bun and run "bun run setup" again`)
 }
 
 if (CI_CHECK) {
 	const verification = spawnSync(process.execPath, ['install', '--frozen-lockfile', '--dry-run'], { cwd: ROOT, stdio: 'inherit' })
 	if (verification.status !== 0) {
-		fail(`"bun install --frozen-lockfile --dry-run" failed with exit code ${verification.status}; package.json and bun.lock disagree, and a plain "bun install" fails the same way because bunfig.toml sets frozenLockfile, so run "bun install --no-frozen-lockfile" or clear that setting in bunfig.toml deliberately, then commit the updated lockfile with the change`)
+		fail(`"bun install --frozen-lockfile --dry-run" exited with ${verification.status}: package.json and bun.lock disagree, so run "bun install --no-frozen-lockfile" and commit the updated lockfile`)
 	}
 	console.log('setup: package.json and bun.lock agree, and nothing was installed (--ci-check)')
 } else {
-	// `process.execPath` is the Bun binary already running this script, so the installs below are the runtime `engines.bun` names rather than whichever `bun` a PATH lookup finds first.
+	// `process.execPath` is the Bun binary already running this script, so the install below is the runtime `engines.bun` names rather than whichever `bun` a PATH lookup finds first.
 	const install = spawnSync(process.execPath, ['install', '--frozen-lockfile'], { cwd: ROOT, stdio: 'inherit' })
 	if (install.status !== 0) {
-		fail(`"bun install --frozen-lockfile" failed with exit code ${install.status}; fix what is listed, where a lockfile that disagrees with package.json is the usual cause, and that cause is repaired by "bun install --no-frozen-lockfile", which rewrites bun.lock to match package.json, so commit the updated lockfile with the change`)
+		fail(`"bun install --frozen-lockfile" exited with ${install.status}; fix what is listed above, where a lockfile that disagrees with package.json is repaired by "bun install --no-frozen-lockfile"`)
 	}
 }
 
@@ -79,7 +80,7 @@ if (!existsSync(join(ROOT, 'node_modules'))) {
 
 const vendor = spawnSync(process.execPath, [join(ROOT, 'scripts', 'vendor.mjs')], { cwd: ROOT, stdio: 'inherit' })
 if (vendor.status !== 0) {
-	fail(`"scripts/vendor.mjs" exited with code ${vendor.status}, so the vendored tree does not match package.json or node_modules and the import map was not rewritten; fix what is listed, then run "bun run setup" again`)
+	fail(`"scripts/vendor.mjs" exited with ${vendor.status}; fix what is listed above, then run "bun run setup" again`)
 }
 
-console.log(`setup: ready (bun ${bunVersion}, needing ${minimumBun.text} or newer)`)
+console.log(`setup: ready (bun ${bunVersion}, needing ${minimum.text} or newer)`)

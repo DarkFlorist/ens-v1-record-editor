@@ -21,7 +21,8 @@ export const VENDOR_METADATA_FILES = ['packages.json', 'importmap.json']
 
 const SHA256_HEX = /^[0-9a-f]{64}$/
 
-const STATEMENT_KEYWORDS = new Set(['import', 'export', 'const', 'let', 'var', 'function', 'class', 'return', 'if', 'for', 'while'])
+// A specifier is read in the position the syntax fixes: beside an `import` or `export` keyword, whether that is a side-effect import, a dynamic import, or the `from` clause of an import or re-export.
+const SPECIFIER = /(?:^|[^\w$.])(?:import|export)\s*(?:\(\s*)?(?:(?:[^'"();]|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")*?\bfrom\s*)?['"]([^'"\n]+)['"]/g
 
 function isBareSpecifier(specifier) {
 	return specifier.length > 0 && !specifier.startsWith('.') && !specifier.startsWith('/') && !specifier.startsWith('file:')
@@ -38,124 +39,84 @@ function servedPathOf(packageRelativePath) {
 	return packageRelativePath
 }
 
-// A small tokenizer rather than a regex: error messages and doc comments in vendored sources contain text like `from 'x', type: 'y'`, which a regex reads as an import and then tries to resolve.
-export function scanSpecifiers(source) {
-	const tokens = tokenize(source)
-	const specifiers = []
-	for (let index = 0; index < tokens.length; index += 1) {
-		const token = tokens[index]
-		if (token === undefined || token.kind !== 'word') continue
-		if (token.value !== 'import' && token.value !== 'export') continue
-		const next = tokens[index + 1]
-		if (next === undefined) continue
-		if (next.kind === 'string') {
-			specifiers.push(next.value)
+// A template interpolation may hold strings and nested templates of its own, so a backtick inside one belongs to the inner template rather than ending the outer one.
+function endOfInterpolation(source, start) {
+	let index = start
+	let depth = 1
+	while (index < source.length && depth > 0) {
+		const character = source[index]
+		if (character === '{') depth += 1
+		else if (character === '}') depth -= 1
+		else if (character === "'" || character === '"' || character === '`') {
+			index = endOfLiteral(source, index, character)
 			continue
 		}
-		if (next.kind === 'punct' && next.value === '(') {
-			const argument = tokens[index + 2]
-			if (argument !== undefined && argument.kind === 'string') specifiers.push(argument.value)
-			continue
-		}
-		const limit = Math.min(tokens.length, index + 200)
-		for (let lookahead = index + 1; lookahead < limit; lookahead += 1) {
-			const candidate = tokens[lookahead]
-			if (candidate === undefined) break
-			if (candidate.kind === 'punct' && candidate.value === ';') break
-			if (candidate.kind === 'word' && STATEMENT_KEYWORDS.has(candidate.value)) break
-			if (candidate.kind === 'word' && candidate.value === 'from') {
-				const literal = tokens[lookahead + 1]
-				if (literal !== undefined && literal.kind === 'string') specifiers.push(literal.value)
-				break
-			}
-		}
+		index += 1
 	}
-	return specifiers
+	return index
 }
 
-function tokenize(source) {
-	const tokens = []
+function endOfLiteral(source, start, quote) {
+	let index = start + 1
+	while (index < source.length) {
+		const character = source[index]
+		if (character === '\\') {
+			index += 2
+			continue
+		}
+		if (character === quote) return Math.min(source.length, index + 1)
+		if (quote === '`' && character === '$' && source[index + 1] === '{') {
+			index = endOfInterpolation(source, index + 2)
+			continue
+		}
+		index += 1
+	}
+	return source.length
+}
+
+// A vendored file's error messages and doc comments carry text like `from 'x', type: 'y'`, which a scan would read as an import and then try to resolve, so comment and template-literal text is blanked out before the scan.
+// A quoted string is kept because a specifier is one, and the span it occupies is recorded so a match reads only a keyword the code wrote and never text a literal happens to hold.
+function codeOnly(source) {
+	let code = ''
+	const stringSpans = []
 	let index = 0
 	while (index < source.length) {
 		const character = source[index]
-		if (character === undefined) break
-		if (character === ' ' || character === '\t' || character === '\n' || character === '\r') {
-			index += 1
-			continue
-		}
-		if (character === '/' && source[index + 1] === '/') {
-			while (index < source.length && source[index] !== '\n') index += 1
-			continue
-		}
-		if (character === '/' && source[index + 1] === '*') {
-			index += 2
-			while (index < source.length && !(source[index] === '*' && source[index + 1] === '/')) index += 1
-			index += 2
+		const next = source[index + 1]
+		const commentEnd = character === '/' && next === '/' ? '\n' : character === '/' && next === '*' ? '*/' : null
+		if (commentEnd !== null) {
+			const end = source.indexOf(commentEnd, index + 2)
+			index = end === -1 ? source.length : end + commentEnd.length
+			code += ' '
 			continue
 		}
 		if (character === "'" || character === '"') {
-			const quote = character
-			let value = ''
-			index += 1
-			while (index < source.length) {
-				const inner = source[index]
-				if (inner === '\\') {
-					value += source[index + 1] ?? ''
-					index += 2
-					continue
-				}
-				if (inner === quote) {
-					index += 1
-					break
-				}
-				value += inner
-				index += 1
-			}
-			tokens.push({ kind: 'string', value })
+			const end = endOfLiteral(source, index, character)
+			stringSpans.push([code.length, code.length + end - index])
+			code += source.slice(index, end)
+			index = end
 			continue
 		}
 		if (character === '`') {
-			index += 1
-			let depth = 0
-			while (index < source.length) {
-				const inner = source[index]
-				if (inner === '\\') {
-					index += 2
-					continue
-				}
-				if (inner === '$' && source[index + 1] === '{') {
-					depth += 1
-					index += 2
-					continue
-				}
-				if (inner === '}' && depth > 0) {
-					depth -= 1
-					index += 1
-					continue
-				}
-				if (inner === '`' && depth === 0) {
-					index += 1
-					break
-				}
-				index += 1
-			}
+			index = endOfLiteral(source, index, character)
+			code += ' '
 			continue
 		}
-		if (/[A-Za-z_$]/.test(character)) {
-			let value = ''
-			while (index < source.length) {
-				const inner = source[index]
-				if (inner === undefined || !/[A-Za-z0-9_$]/.test(inner)) break
-				value += inner
-				index += 1
-			}
-			tokens.push({ kind: 'word', value })
-			continue
-		}
-		tokens.push({ kind: 'punct', value: character })
+		code += character
 		index += 1
 	}
-	return tokens
+	return { code, stringSpans }
+}
+
+export function scanSpecifiers(source) {
+	const { code, stringSpans } = codeOnly(source)
+	const specifiers = []
+	for (const match of code.matchAll(SPECIFIER)) {
+		if (match[1] === undefined) continue
+		if (stringSpans.some(([start, end]) => match.index >= start && match.index < end)) continue
+		specifiers.push(match[1])
+	}
+	return specifiers
 }
 
 function findPackageRoot(filePath) {
@@ -199,7 +160,7 @@ function vendoredTarget(filePath) {
 	}
 }
 
-export function collectClosure() {
+function collectClosure() {
 	const importMap = new Map()
 	const copied = new Map()
 	const takenDestinations = new Map()
@@ -384,6 +345,42 @@ function listVendoredFiles(vendorDir) {
 	return files
 }
 
+// The vendored tree and the served copy are one manifest read against two folders, so both are walked here; `compare` is the check only the vendored side has, the byte comparison with the installed package the manifest names as the file's source.
+function vendorTreeProblems({ label, treeName, directory, files, manifest, compare }) {
+	const problems = []
+	for (const file of files) {
+		if (file.packageName === null) {
+			problems.push(`${label}/${file.relativePath} is not inside a package directory, so nothing accounts for it`)
+			continue
+		}
+		const listed = `${label}/${file.packageName}/${file.relativePath}`
+		const entry = Object.hasOwn(manifest, file.packageName) ? manifest[file.packageName] : undefined
+		if (entry === undefined) {
+			problems.push(`${listed} belongs to "${file.packageName}", which vendor/packages.json does not list`)
+			continue
+		}
+		if (!Object.hasOwn(entry.files, file.relativePath)) {
+			problems.push(`${listed} is in the ${treeName} tree but not listed in vendor/packages.json, so nothing recorded that the vendoring step copied it`)
+			continue
+		}
+		const recorded = entry.files[file.relativePath]
+		const hash = sha256File(file.path)
+		if (hash !== recorded.sha256) {
+			problems.push(`${listed} holds ${shortHash(hash)}, but vendor/packages.json records ${shortHash(recorded.sha256)}`)
+		}
+		for (const problem of compare(listed, file.packageName, recorded, hash)) problems.push(problem)
+	}
+
+	for (const [packageName, entry] of Object.entries(manifest)) {
+		for (const relativePath of Object.keys(entry.files)) {
+			if (!existsSync(join(directory, packageName, relativePath))) {
+				problems.push(`${label}/${packageName}/${relativePath} is listed in vendor/packages.json but missing from the ${treeName} tree`)
+			}
+		}
+	}
+	return problems
+}
+
 // The vendored tree is the code the page loads and it outlives a package.json bump, so every recorded hash is re-computed from the vendored file and compared with the installed file the manifest names as its source, which is the bytes the package ships even for a file the vendoring step renamed.
 export function verifyVendoredTree(root) {
 	const problems = []
@@ -416,43 +413,16 @@ export function verifyVendoredTree(root) {
 
 	const vendorDir = join(root, 'vendor')
 	const files = listVendoredFiles(vendorDir)
-	for (const file of files) {
-		if (file.packageName === null) {
-			problems.push(`vendor/${file.relativePath} is not inside a package directory, so nothing accounts for it`)
-			continue
-		}
-		if (!Object.hasOwn(manifest, file.packageName)) {
-			problems.push(`vendor/${file.packageName}/${file.relativePath} belongs to "${file.packageName}", which vendor/packages.json does not list`)
-			continue
-		}
-		const entry = manifest[file.packageName]
-		if (!Object.hasOwn(entry.files, file.relativePath)) {
-			problems.push(`vendor/${file.packageName}/${file.relativePath} is in the vendored tree but not listed in vendor/packages.json, so nothing recorded that the vendoring step copied it`)
-			continue
-		}
-		const recorded = entry.files[file.relativePath]
-		const vendoredHash = sha256File(file.path)
-		if (vendoredHash !== recorded.sha256) {
-			problems.push(`vendor/${file.packageName}/${file.relativePath} holds ${shortHash(vendoredHash)}, but vendor/packages.json records ${shortHash(recorded.sha256)}`)
-		}
-		const installedPath = join(root, 'node_modules', file.packageName, recorded.source)
+	const compareInstalled = (listed, packageName, recorded, vendoredHash) => {
+		const installedPath = join(root, 'node_modules', packageName, recorded.source)
 		if (!existsSync(installedPath)) {
-			problems.push(`vendor/${file.packageName}/${file.relativePath} has no counterpart at node_modules/${file.packageName}/${recorded.source}, so it cannot be traced to an installed package`)
-			continue
+			return [`${listed} has no counterpart at node_modules/${packageName}/${recorded.source}, so it cannot be traced to an installed package`]
 		}
 		const installedHash = sha256File(installedPath)
-		if (installedHash !== vendoredHash) {
-			problems.push(`vendor/${file.packageName}/${file.relativePath} holds ${shortHash(vendoredHash)}, but node_modules/${file.packageName}/${recorded.source} holds ${shortHash(installedHash)}`)
-		}
+		if (installedHash === vendoredHash) return []
+		return [`${listed} holds ${shortHash(vendoredHash)}, but node_modules/${packageName}/${recorded.source} holds ${shortHash(installedHash)}`]
 	}
-
-	for (const [name, entry] of Object.entries(manifest)) {
-		for (const relativePath of Object.keys(entry.files)) {
-			if (!existsSync(join(vendorDir, name, relativePath))) {
-				problems.push(`vendor/${name}/${relativePath} is listed in vendor/packages.json but missing from the vendored tree`)
-			}
-		}
-	}
+	problems.push(...vendorTreeProblems({ label: 'vendor', treeName: 'vendored', directory: vendorDir, files, manifest, compare: compareInstalled }))
 
 	return { problems, packages: expected.length, files: files.length }
 }
@@ -461,36 +431,8 @@ export function verifyServedVendorTree(root, servedDir) {
 	const problems = []
 	const manifest = readVendoredManifest(join(root, 'vendor', 'packages.json'), problems)
 	const files = listVendoredFiles(servedDir)
-
-	for (const file of files) {
-		if (file.packageName === null) {
-			problems.push(`dist/vendor/${file.relativePath} is not inside a package directory, so nothing accounts for it`)
-			continue
-		}
-		if (!Object.hasOwn(manifest, file.packageName)) {
-			problems.push(`dist/vendor/${file.packageName}/${file.relativePath} belongs to "${file.packageName}", which vendor/packages.json does not list`)
-			continue
-		}
-		const entry = manifest[file.packageName]
-		if (!Object.hasOwn(entry.files, file.relativePath)) {
-			problems.push(`dist/vendor/${file.packageName}/${file.relativePath} is in the served tree but not listed in vendor/packages.json, so nothing recorded that the vendoring step copied it`)
-			continue
-		}
-		const servedHash = sha256File(file.path)
-		const recorded = entry.files[file.relativePath]
-		if (servedHash !== recorded.sha256) {
-			problems.push(`dist/vendor/${file.packageName}/${file.relativePath} holds ${shortHash(servedHash)}, but vendor/packages.json records ${shortHash(recorded.sha256)}`)
-		}
-	}
-
-	for (const [name, entry] of Object.entries(manifest)) {
-		for (const relativePath of Object.keys(entry.files)) {
-			if (!existsSync(join(servedDir, name, relativePath))) {
-				problems.push(`dist/vendor/${name}/${relativePath} is listed in vendor/packages.json but missing from the served tree`)
-			}
-		}
-	}
-
+	const noInstalledCopy = () => []
+	problems.push(...vendorTreeProblems({ label: 'dist/vendor', treeName: 'served', directory: servedDir, files, manifest, compare: noInstalledCopy }))
 	return { problems, files: files.length }
 }
 

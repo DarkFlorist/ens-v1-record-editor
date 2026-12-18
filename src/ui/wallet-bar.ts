@@ -82,7 +82,8 @@ function viewWalletState(wallet: WalletState, connectedName: string | null, acti
 
 // The connected account's own reverse name when one resolved, and the whole checksummed address otherwise: a name is what the reader recognises as theirs, while an address is a fact they can still check, so every lookup that has not answered a name — idle, running or failed — states the account rather than leaving the line blank.
 // The value is carried by a span in both states, because that span is the element the answer lands in: the landing replaces the text and the class that decides the face, and the bar's element skeleton is the same while the lookup runs and after it answers.
-// A name is not an account, so it takes no `.panel__address`: the monospaced face and the anywhere-wrapping belong to the 42-character run a reader copies, and a name is prose. The span keeps its place on the line either way.
+// A name is not an account, so it takes no `.panel__address`: the monospaced face and the anywhere-wrapping belong to the 42-character run a reader copies, and a name is prose.
+// The span keeps its place on the line either way.
 // The wrong-network branch passes no name at all: the lookup runs on mainnet and nowhere else, so the branch states the whole address whatever slice it was handed, rather than relying on the store to keep another chain's name out of it.
 function viewConnectedAccount(account: Address, connectedName: string | null, tail: string): VNode<State> {
 	return h<State>('p', { class: 'wallet-bar__account' }, [

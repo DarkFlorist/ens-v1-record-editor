@@ -25,13 +25,8 @@ type ProviderPortsOptions = ProviderPortsInput & {
 
 export function createProviderPorts(options: ProviderPortsOptions): TxExecutorPorts {
 	return {
-		call: (request: TxCallRequest) => options.client.readCall({
-			to: request.to,
-			data: request.data,
-			from: request.from,
-			valueWei: request.valueWei,
-			blockNumber: request.blockNumber,
-		}),
+		// A dry run is the chain client's own request, so the step's fields reach it as they were built.
+		call: (request: TxCallRequest) => options.client.readCall(request),
 		sendTransaction: (request: TxSendRequest) => sendTransaction(options, request),
 		readReceipt: (hash) => options.client.readReceipt(hash),
 		readTransactionNonce: (hash) => options.client.readTransactionNonce(hash),

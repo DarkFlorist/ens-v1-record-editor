@@ -57,7 +57,7 @@ function occurrences(vnode: VNode<State> | null, sentence: string): number {
 }
 
 function entryState(draft: string): State {
-	return { ...connectedState(), nameEntry: { draft, error: null, filled: null, submitted: null } }
+	return { ...connectedState(), nameEntry: { draft, error: null, submitted: null } }
 }
 
 test('the entry is one labelled box and one button, with no form around it', () => {
@@ -78,7 +78,7 @@ test('the entry is one labelled box and one button, with no form around it', () 
 	assert.deepEqual(elementTree(rendered).filter((element) => element.tag === 'form'), [])
 })
 
-// The entry's label is the page's shortest control name, and the one copy pin this file keeps: the Records tab's `Re-read the records` begins with it, so a spec that finds this control by role has to ask for the whole name.
+// The entry's label is the page's shortest control name, and the one copy pin this file keeps.
 test('the entry button is labelled Read', () => {
 	assert.equal(NAME_ENTRY_SUBMIT_LABEL, 'Read')
 	const rendered = viewNameEntry({ value: 'alice.gwei', onInput: actions.nameChanged, onSubmit: actions.nameSubmitted, onKeyDown: actions.nameEntryKeyPressed, error: null, sendSlot: 'free' })
@@ -112,7 +112,7 @@ test('an entry holding a name nothing refused carries no error and no pointer to
 	assert.equal(attributeOf(input, 'aria-describedby'), undefined)
 })
 
-// The box and its button are the one pair the send slot governs: a read in flight leaves both usable, because no tab's figures move under it, while a send in flight freezes both, because every tab's displayed target is derived from this draft and the name in flight was read from it.
+// The box and its button are the one pair the send slot governs.
 test('the entry stays usable while a name is being read and is frozen while a send holds the slot', () => {
 	const idle = viewNameEntry({ value: 'alice.gwei', onInput: actions.nameChanged, onSubmit: actions.nameSubmitted, onKeyDown: actions.nameEntryKeyPressed, error: null, sendSlot: 'free' })
 	const idleButton = elementTree(idle).find((element) => element.tag === 'button')
@@ -134,7 +134,7 @@ test('the entry stays usable while a name is being read and is frozen while a se
 	assert.equal(progress.length, 1, 'the panel states the pending send on its one busy line')
 	assert.equal(renderedText(progress[0] ?? null), TX_PENDING)
 
-	// Both holds the page has stopped driving keep the box and its control disabled, but draw no mark: the panel's own sentence is the reason, and no wait is left turning for a flow only a reload can end.
+	// Both holds the page has stopped driving keep the box and its control disabled.
 	for (const tx of terminalSends()) {
 		const page = viewShell({ ...sending, tx }, actions)
 		const control = submitButton(page)
@@ -145,10 +145,9 @@ test('the entry stays usable while a name is being read and is frozen while a se
 	}
 })
 
-// A prompt the wallet answered after this page had stopped waiting is the one `unanswered` slice the page is still progressing on: the store keeps the slice unanswered while the flow waits for that transaction's receipt, and the step the late answer reports is what grows the record past the count taken at the timeout.
-// So the mark follows what the flow is doing rather than the status name, and the frozen control draws the wait exactly while a wait is running.
+// A prompt the wallet answered after this page had stopped waiting is the one `unanswered` slice the page is still progressing on.
 test('a prompt the wallet answered late leaves the page progressing, and the frozen control draws the mark', () => {
-	// The Records panel states a held flow's own status without a read of its own, so this case renders there: which flow holds the slot does not decide the flag.
+	// The Records panel states a held flow's own status without a read of its own.
 	const prompting: State = { ...entryState('alice.gwei'), activeTab: 'records', tx: { status: 'pending', epoch: 2, flow: 'records', sentSteps: [] } }
 	const held = nextState(actions.txSignatureUnanswered(prompting, { epoch: 2 }))
 	assert.equal(sendSlotHold(held.tx), 'stuck')
@@ -181,7 +180,7 @@ function markOn(button: ElementVNode): boolean {
 	return elementTree(button).some((element) => attributeOf(element, 'class') === 'spinner')
 }
 
-// The two holds a render draws no mark for: a prompt with nothing recorded past its own timeout, and a flow a wallet move superseded while its signature prompt was open.
+// The two holds a render draws no mark for: a prompt with nothing recorded past its own timeout.
 function terminalSends(): readonly TxState[] {
 	return [
 		{ status: 'unanswered', epoch: 2, flow: 'records', sentSteps: [], stepsWhenPromptUnanswered: 0 },
@@ -200,7 +199,7 @@ test('Enter in the field submits the name and any other key leaves the entry alo
 
 test('the name-level error is rendered once on the page and never inside a tab', () => {
 	const error = { kind: 'input', field: 'name', message: 'This page reads .gwei and .eth names, so vitalik.com cannot be read here.' } as const
-	const state: State = { ...entryState('vitalik.com'), nameEntry: { draft: 'vitalik.com', error, filled: null, submitted: null } }
+	const state: State = { ...entryState('vitalik.com'), nameEntry: { draft: 'vitalik.com', error, submitted: null } }
 	const rendered = viewShell(state, actions)
 	assert.equal(occurrences(rendered, error.message), 1)
 
@@ -232,7 +231,7 @@ test('a tab-level error stays in its own panel and out of the shared entry', () 
 	assert.equal(occurrences(onRecords, SUBNAME_REFUSAL), 0)
 })
 
-// A frozen control is drawn as waiting rather than described: the mark comes before the label, and the label is the same word in both states, so the wait is drawn on the control a send freezes and a spec that reaches it by name still finds it.
+// A frozen control is drawn as waiting rather than described.
 test('the frozen entry button draws the mark before its unchanged label', () => {
 	const idle = viewNameEntry({ value: 'alice.gwei', onInput: actions.nameChanged, onSubmit: actions.nameSubmitted, onKeyDown: actions.nameEntryKeyPressed, error: null, sendSlot: 'free' })
 	const idleButton = elementTree(idle).find((element) => element.tag === 'button')
@@ -258,7 +257,7 @@ test('the frozen entry button draws the mark before its unchanged label', () => 
 	assert.equal(renderedText(frozenButton), NAME_ENTRY_SUBMIT_LABEL, 'the control answers to Read in both states')
 })
 
-// The mark on the frozen control is the whole of what a frozen box states: the entry is the label, the field and the actions in both states, with no sentence beside them.
+// The mark on the frozen control is the whole of what a frozen box states.
 test('a frozen entry carries no sentence beside the box', () => {
 	const frozen = viewNameEntry({ value: 'alice.gwei', onInput: actions.nameChanged, onSubmit: actions.nameSubmitted, onKeyDown: actions.nameEntryKeyPressed, error: null, sendSlot: 'progressing' })
 	const entry = firstWhere(frozen, 'class', 'name-entry')

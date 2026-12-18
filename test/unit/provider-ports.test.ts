@@ -99,7 +99,7 @@ test('a send that returns a hash is reported once as a submitted transaction', a
 	assert.equal(reported, 1)
 })
 
-// The wallet has already queued the transaction when the report is made, so the hash is the answer whatever the report does with it: a throw from here would reach the executor's catch and settle the flow as a failed send with no hashes, telling the user nothing was sent while the wallet holds a submitted transaction.
+// The wallet has already queued the transaction when the report is made.
 test('a report that throws does not lose the hash the wallet returned', async () => {
 	let reported = 0
 	const provider = fakeProvider(async () => HASH)
@@ -162,7 +162,7 @@ test('a wallet that answers with something other than a hash is a transport fail
 	})
 })
 
-// A wallet that never answers may still send what it was asked for, so the bound on the request reports that the answer has not come instead of settling the flow: the promise keeps waiting, and an answer that arrives afterwards is the one the flow settles with.
+// A wallet that never answers may still send what it was asked for.
 test('a signature request the wallet does not answer is reported without abandoning the wait', async () => {
 	let answer: (value: unknown) => void = () => undefined
 	const provider = fakeProvider(() => new Promise<unknown>((resolve) => {
@@ -186,7 +186,7 @@ test('a signature request the wallet does not answer is reported without abandon
 		settled = true
 	})
 
-	// The bound is the timer the chain client uses for its own requests, and firing it reports rather than rejects: the flow is still waiting, so it is not settled and no second send may start.
+	// The bound is the timer the chain client uses for its own requests.
 	await new Promise((resolve) => setImmediate(resolve))
 	assert.equal(reports, 1)
 	assert.equal(elapsedMillis, DEFAULT_TIMEOUT_MILLIS)
@@ -198,7 +198,7 @@ test('a signature request the wallet does not answer is reported without abandon
 	assert.equal(reports, 1)
 })
 
-// The flow itself: an unanswered signature leaves the executor waiting, so the store's held state is the only thing between the user and a second transaction.
+// The flow itself: an unanswered signature leaves the executor waiting.
 test('an unanswered signature keeps the executor waiting instead of reporting an outcome', async () => {
 	const provider = fakeProvider(() => new Promise<never>(() => undefined))
 	const firingTimer: StartTimer = (_millis, onElapsed) => {

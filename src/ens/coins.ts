@@ -5,7 +5,7 @@ import type { Hex } from './addresses.js'
 import { isHexBytes } from './addresses.js'
 import type { Result } from '../result.js'
 
-export type CoinAddressFormat =
+type CoinAddressFormat =
 	| { readonly kind: 'evm' }
 	| { readonly kind: 'base58check'; readonly versions: readonly number[]; readonly bech32Prefix: string | null }
 	| { readonly kind: 'solana' }
@@ -16,33 +16,31 @@ export type Coin = {
 	readonly symbol: string
 	readonly name: string
 	readonly format: CoinAddressFormat
-	// `name` is display text, so it cannot answer whether the table below knows the coin: a caller that branches on it would change behaviour the day the label is reworded.
-	readonly isCurated: boolean
 }
 
 export const COIN_ETH = 60n
-export const COIN_BTC = 0n
-export const COIN_LTC = 2n
-export const COIN_DOGE = 3n
-export const COIN_SOL = 501n
+const COIN_BTC = 0n
+const COIN_LTC = 2n
+const COIN_DOGE = 3n
+const COIN_SOL = 501n
 
 // ETH first: it is the only coin the 2-argument `setAddr` overload writes.
 export const CURATED_COINS: readonly Coin[] = [
-	{ coinType: COIN_ETH, symbol: 'ETH', name: 'Ethereum', format: { kind: 'evm' }, isCurated: true },
-	{ coinType: COIN_BTC, symbol: 'BTC', name: 'Bitcoin', format: { kind: 'base58check', versions: [0x00, 0x05], bech32Prefix: 'bc' }, isCurated: true },
-	{ coinType: COIN_LTC, symbol: 'LTC', name: 'Litecoin', format: { kind: 'base58check', versions: [0x30, 0x32, 0x05], bech32Prefix: 'ltc' }, isCurated: true },
-	{ coinType: COIN_DOGE, symbol: 'DOGE', name: 'Dogecoin', format: { kind: 'base58check', versions: [0x1e, 0x16], bech32Prefix: null }, isCurated: true },
-	{ coinType: COIN_SOL, symbol: 'SOL', name: 'Solana', format: { kind: 'solana' }, isCurated: true },
+	{ coinType: COIN_ETH, symbol: 'ETH', name: 'Ethereum', format: { kind: 'evm' } },
+	{ coinType: COIN_BTC, symbol: 'BTC', name: 'Bitcoin', format: { kind: 'base58check', versions: [0x00, 0x05], bech32Prefix: 'bc' } },
+	{ coinType: COIN_LTC, symbol: 'LTC', name: 'Litecoin', format: { kind: 'base58check', versions: [0x30, 0x32, 0x05], bech32Prefix: 'ltc' } },
+	{ coinType: COIN_DOGE, symbol: 'DOGE', name: 'Dogecoin', format: { kind: 'base58check', versions: [0x1e, 0x16], bech32Prefix: null } },
+	{ coinType: COIN_SOL, symbol: 'SOL', name: 'Solana', format: { kind: 'solana' } },
 ]
 
-export type CoinFieldError = {
+type CoinFieldError = {
 	readonly kind: 'input'
 	readonly field: 'address' | 'coinType'
 	readonly message: string
 }
 
 // A second, text-shaped field beside `addressBytes` would be a spelling of the value that nothing validates.
-export type CoinAddressBytes = {
+type CoinAddressBytes = {
 	readonly addressBytes: Hex
 }
 
@@ -53,7 +51,7 @@ const ADDRESS_RECORD_BYTES_TEXT = 'Type an address for this coin.'
 const UNCURATED_BYTES_TEXT = 'Type the address as 0x-prefixed hex bytes. This app cannot encode an address for this coin.'
 
 const BASE58_CHECK = createBase58check(sha256)
-const MAX_COIN_TYPE = 4_294_967_295n
+export const MAX_COIN_TYPE = 4_294_967_295n
 const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const EVM_ADDRESS_BYTES = 20
 const BASE58_CHECK_HASH_BYTES = 20
@@ -69,7 +67,7 @@ const WITNESS_V0_PROGRAM_BYTES: readonly number[] = [20, 32]
 export function lookupCoin(coinType: bigint): Coin {
 	const curated = CURATED_COINS.find((coin) => coin.coinType === coinType)
 	if (curated !== undefined) return curated
-	return { coinType, symbol: `#${coinType.toString()}`, name: 'Unrecognised coin', format: { kind: 'hex' }, isCurated: false }
+	return { coinType, symbol: `#${coinType.toString()}`, name: 'Unrecognised coin', format: { kind: 'hex' } }
 }
 
 // SLIP-44 ids are uint32.
@@ -240,7 +238,7 @@ function decodeSegwitProgram(prefix: string, draft: string): SegwitProgram | nul
 		}
 		if (decoded.prefix !== prefix) continue
 		const version = decoded.words[0]
-		if (version === undefined || version < 0 || version > 16) continue
+		if (version === undefined || version < 0 || version > MAX_WITNESS_VERSION) continue
 		if (version === 0 && isBech32m) continue
 		if (version > 0 && !isBech32m) continue
 		let program: Uint8Array
@@ -249,8 +247,8 @@ function decodeSegwitProgram(prefix: string, draft: string): SegwitProgram | nul
 		} catch {
 			continue
 		}
-		if (version === 0 && program.length !== 20 && program.length !== 32) continue
-		if (program.length < 2 || program.length > 40) continue
+		if (version === 0 && !WITNESS_V0_PROGRAM_BYTES.includes(program.length)) continue
+		if (program.length < MIN_WITNESS_PROGRAM_BYTES || program.length > MAX_WITNESS_PROGRAM_BYTES) continue
 		return { version, program }
 	}
 	return null

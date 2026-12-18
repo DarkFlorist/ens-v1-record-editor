@@ -22,8 +22,7 @@ import { TX_NOTHING_SENT, TX_NOTHING_SENT_UNCHARGED, TX_PENDING, TX_RENEWAL_CONF
 import type { ElementVNode } from './vnode-tree.js'
 import { attributeOf, childElements, elementTree, elementsWhere, inlineText, isElement, isText, nextState, renderedText } from './vnode-tree.js'
 
-// The cases pin the words a user reads rather than the division the implementation makes, so a bound that moved shows up here as changed copy instead of passing on both sides of the same expression.
-// The panel is rendered rather than inspected: what a reader sees is the sentence, so a panel that kept a copy of its own would have to keep this copy exactly to pass.
+// The cases pin the words a user reads rather than the division the implementation makes.
 
 const WALLET: Address = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'
 const OWNER: Address = '0xd8da6bf26964af9d7eed9e03e53415d37aa96045'
@@ -35,16 +34,18 @@ const EXPIRY = 2_463_182_776n
 const USDC_BALANCE_UNITS = 20_000_000n
 const GWEI_FEE_WEI = 50_000_000_000_000_000n
 const GWEI_BALANCE_WEI = 1_000_000_000_000_000_000n
-// The clause every sentence about a standing allowance carries, and the figures that separate the statement a receipt confirmed from the one a missing receipt only hedges: the allowance stands for the reader's own next renewal, so no sentence names a contract.
+// The clause every sentence about a standing allowance carries.
 const ALLOWANCE_CLAIM = 'standing for your next renewal'
 const ALLOWANCE_CONFIRMED = `an allowance for the quoted amount is now ${ALLOWANCE_CLAIM}`
 const ALLOWANCE_HEDGED = `an allowance for the quoted amount is ${ALLOWANCE_CLAIM}`
 
-// The wait a render states whose own sentence says the wallet answered: the send alone holds the slot there, so the closing sentence names no prompt the sentence above it has just said was answered.
+// The wait a render states whose own sentence says the wallet answered.
 const READ_HELD_BY_SEND_ONLY = 'The read cannot start while a send from this page is in progress.'
 
-// The wait a render states for a hold that covers both a send in progress and one the page has stopped waiting on: the sentence names the hold rather than a wait that may have ended, and the reload is the last thing it says.
+// The wait a render states for a hold that covers both a send in progress and one the page has stopped waiting on.
 const READ_HELD_BY_HELD_SLOT = `The read cannot start ${SEND_SLOT_HELD_CLAUSE}.`
+// The sentence a cancellation prints, written out here rather than taken from the view.
+const NOTHING_SENT_SENTENCE = 'Transaction cancelled in your wallet. Nothing was sent, and nothing was charged.'
 
 // Rendering a panel never dispatches, so the two dependency factories fail loudly instead of standing in for a chain or a wallet.
 const actions = createActions({
@@ -117,7 +118,7 @@ function ethState(tx: TxState, lastSettled: RetainedSend | null = null, lastChan
 	return { ...state, renewal: { ...state.renewal, lastChange }, tx, lastSettled }
 }
 
-// The same loaded `.eth` read with a USDC allowance of its own, which is what a refusal resting on the standing grant is read from: the press is named separately, because it is the store's record and not the chain's.
+// The same loaded `.eth` read with a USDC allowance of its own.
 function ethStateWithAllowance(allowanceUnits: bigint, tx: TxState, lastChange: RenewalStep = 'approve'): State {
 	const state = withEthRead(connectedState(), { kind: 'eth', info: ethInfo(), usdc: { balanceUnits: USDC_BALANCE_UNITS, allowanceUnits } })
 	return { ...state, renewal: { ...state.renewal, lastChange }, tx }
@@ -132,17 +133,17 @@ function withGweiRead(state: State, read: RenewalRead): State {
 	return { ...state, renewal: { ...state.renewal, subject: { name: 'ens.gwei', system: 'gwei' }, read } }
 }
 
-// The record editor at a settlement's instant: the flow's outcome beside the read the settlement started in place of the one the save was planned from, and the queue the save was written through.
-function recordsTxState(tx: TxState, read: State['records']['read'], saveOrder: State['records']['saveOrder'] = []): State {
+// The record editor at a settlement's instant: the flow's outcome beside the read the settlement started in place of the one the save was planned from.
+function recordsTxState(tx: TxState, read: State['records']['read']): State {
 	const state = connectedState()
-	return { ...state, records: { ...state.records, name: 'vitalik.eth', read, saveOrder }, tx }
+	return { ...state, records: { ...state.records, name: 'vitalik.eth', read }, tx }
 }
 
 test('the receipt timeout phrase is the executor bound in whole minutes', () => {
 	assert.equal(describeReceiptTimeout(), '5 minutes')
 })
 
-// A bound that is not a whole number of minutes is stated as the minutes and seconds it is, and one minute is not "1 minutes": the phrase is copy a user reads, so the plural is the sentence's business rather than the caller's.
+// A bound that is not a whole number of minutes is stated as the minutes and seconds it is.
 test('a receipt bound that is not a whole number of minutes is stated honestly', () => {
 	assert.equal(describeReceiptTimeout(60_000), '1 minute')
 	assert.equal(describeReceiptTimeout(90_000), '1 minute 30 seconds')
@@ -165,7 +166,7 @@ test('the renewal panel shows the shared pending sentence while either flow runs
 	assert.ok(gwei.includes(TX_PENDING))
 })
 
-// A read that failed states its own sentence beside the name it read, and asks for no press the page has not offered: the panel holds no second sentence about a read that has already answered.
+// A read that failed states its own sentence beside the name it read.
 test('the renewal panel states a failed read in its own sentence and asks for no read', () => {
 	const refused: State = {
 		...connectedState(),
@@ -190,7 +191,7 @@ test('the renewal panel shows the shared confirmation once the renewal lands', (
 	assert.ok(eth.includes(HASH))
 })
 
-// The first press is the approval, and its confirmation names that transaction and nothing else: the renewal it makes possible is the next step on the list, never something this page sent.
+// The first press is the approval, and its confirmation names that transaction and nothing else.
 test('a confirmed approval names the approval and claims no renewal', () => {
 	const rendered = renderedText(viewRenewal(ethState({ status: 'confirmed', epoch: 2, flow: 'eth', hashes: [HASH], sentSteps: ['approval'] }, null, 'approve'), actions))
 
@@ -200,7 +201,7 @@ test('a confirmed approval names the approval and claims no renewal', () => {
 	assert.ok(!rendered.includes('may still be mined'))
 })
 
-// A flow the store stopped while its signature prompt was unanswered is not a flow with a transaction on its way to being mined: the wallet never answered, so the panel says what is known — it cannot tell whether the wallet will send it — and names reloading the page as the way to start again.
+// A flow the store stopped while its signature prompt was unanswered is not a flow with a transaction on its way to being mined.
 test('a supersede while a signature prompt is unanswered never claims a transaction may be mined', () => {
 	const unanswered: TxState = { status: 'unanswered', epoch: 2, flow: 'eth', sentSteps: [], stepsWhenPromptUnanswered: 0 }
 	const stopped = nextState(actions.accountsChanged(ethState(unanswered), [OWNER]))
@@ -227,7 +228,7 @@ test('a supersede after the wallet returned a hash says the transaction may stil
 	assert.ok(!rendered.includes('never answered that request'))
 })
 
-// A flow that was still reading, re-quoting, or dry-running handed the wallet nothing, and the store was told nothing: `pending` alone is not evidence of a transaction, so the panel says the submission status is unknown instead of inventing one.
+// A flow that was still reading, re-quoting, or dry-running handed the wallet nothing.
 test('a supersede while nothing has been handed to the wallet claims no transaction and names reloading', () => {
 	const pending: TxState = { status: 'pending', epoch: 2, flow: 'eth', sentSteps: [] }
 	const stopped = nextState(actions.accountsChanged(ethState(pending), [OWNER]))
@@ -245,15 +246,14 @@ test('a hash reported for a flow the store has moved past is dropped', () => {
 	assert.equal(actions.txStepSent(stopped, { epoch: pending.epoch, steps: ['other'] }), stopped)
 })
 
-// The state a reverted transaction settles in, reached the way the app reaches it: the one step the press sent is recorded as the wallet answers, and the settlement then starts the re-read the panel renders beside the outcome.
-// The read is `loading` at that instant, which is exactly why the attribution may not be taken from it.
+// The state a reverted transaction settles in, reached the way the app reaches it.
 function settledRevertState(lastChange: RenewalStep, hashes: readonly Hex[], reason: string | null): State {
 	const pending: TxState = { status: 'pending', epoch: 2, flow: 'eth', sentSteps: [] }
 	const reported = nextState(actions.txStepSent(ethState(pending, null, lastChange), { epoch: 2, steps: [lastChange === 'approve' ? 'approval' : 'other'] }))
 	return nextState(actions.renewalSettled(reported, { epoch: 2, flow: 'eth', outcome: { status: 'reverted', hashes, reason }, unreportedStep: null }))
 }
 
-// A reverted approval granted no allowance, and the sentence says so from the press the store recorded: the settlement has already replaced the prices on screen with a re-read, so nothing here may be attributed from them.
+// A reverted approval granted no allowance, and the sentence says so from the press the store recorded.
 test('a revert at the loading instant is attributed to the approval the flow submitted', () => {
 	const state = settledRevertState('approve', [HASH], 'ERC20: approve failed')
 	assert.deepEqual(state.renewal.read, { status: 'loading' }, 'the settlement starts a re-read, so no price is on screen')
@@ -303,7 +303,7 @@ test('a settled revert whose post-settlement re-read fails keeps its attribution
 	assert.ok(rendered.includes('no allowance was granted'))
 })
 
-// The press the store recorded is what names the transaction a settlement reports, and the flow's own record of submitted steps is not asked: a reverted renewal that recorded no step name is still the renewal's, and it claims nothing about an allowance.
+// The press the store recorded is what names the transaction a settlement reports.
 test('a reverted settlement names the press the store recorded rather than a step it never recorded', () => {
 	const state = ethState({ status: 'reverted', epoch: 2, flow: 'eth', hashes: [HASH], reason: null, sentSteps: [] }, null, 'renew')
 	const rendered = renderedText(viewRenewal(state, actions))
@@ -314,7 +314,7 @@ test('a reverted settlement names the press the store recorded rather than a ste
 	assert.ok(!rendered.includes(ALLOWANCE_CLAIM))
 })
 
-// What a decision on screen says about the allowance is not what the flow sent: a read that now says no approval is needed must not turn a submitted approval's revert into the renewal's.
+// What a decision on screen says about the allowance is not what the flow sent.
 test('a reverted approval is named as the approval even when the current read says none was needed', () => {
 	const state = ethStateWithAllowance(USDC_BALANCE_UNITS, { status: 'reverted', epoch: 2, flow: 'eth', hashes: [HASH], reason: 'ERC20: approve failed', sentSteps: ['approval'] }, 'approve')
 
@@ -353,7 +353,7 @@ test('a missing receipt on the renewal keeps the renewal sentence', () => {
 	assert.ok(!rendered.includes('the USDC approval was not confirmed'))
 })
 
-// A replacement is reported by the shared sentences, which read the record of what a multi-transaction flow submitted: the record editor's queue is the flow that still sends several, so its second replaced record is the one that names an earlier transaction.
+// A replacement is reported by the shared sentences, which read the record of what a multi-transaction flow submitted.
 test('a replaced transaction names the step it replaced and reports the earlier one as submitted', () => {
 	const state = recordsTxState({ status: 'replaced', epoch: 2, flow: 'records', hashes: [HASH, SECOND_HASH], sentSteps: ['other', 'other'] }, { status: 'loading' })
 
@@ -382,12 +382,17 @@ test('a replacement the record cannot account for names no step', () => {
 	assert.ok(!rendered.includes('the USDC approval'))
 })
 
-// A wallet rejection is the one send failure that proves nothing left the app, so the panel states the cancellation and claims nothing about a transaction that may be mined.
+// The cancellation's wording is pinned as a literal.
+test('the cancellation sentence the panel prints is the pinned wording', () => {
+	assert.equal(TX_NOTHING_SENT, NOTHING_SENT_SENTENCE)
+})
+
+// A wallet rejection is the one send failure that proves nothing left the app.
 test('a wallet rejection of the first transaction says nothing was sent', () => {
 	const tx: TxState = { status: 'rejected', epoch: 2, flow: 'gwei', hashes: [], sentSteps: [] }
 
 	const rendered = renderedText(viewRenewal(gweiState(tx), actions))
-	assert.ok(rendered.includes(TX_NOTHING_SENT))
+	assert.ok(rendered.includes(NOTHING_SENT_SENTENCE))
 	assert.ok(!rendered.includes('may have reached the chain'))
 	assert.ok(!rendered.includes('check your wallet for it'))
 })
@@ -401,7 +406,7 @@ function cancelledWarning(rendered: VNode<State>): ElementVNode {
 	return warning
 }
 
-// A cancellation is the operation not doing what the reader asked, so the sentence is framed as the warning it is rather than as a line of prose: the mark carries no name of its own, which is what leaves the paragraph's own text the sentence, and the same frame reaches every tab, because one view renders all three.
+// A cancellation is the operation not doing what the reader asked.
 test('a cancelled send is framed as a warning with the mark before the sentence in every panel', () => {
 	const renew = cancelledWarning(viewRenewal(gweiState({ status: 'rejected', epoch: 2, flow: 'gwei', hashes: [], sentSteps: [] }), actions))
 	const records = cancelledWarning(viewRecords(recordsTxState({ status: 'rejected', epoch: 2, flow: 'records', hashes: [], sentSteps: [] }, { status: 'loading' }), actions))
@@ -422,11 +427,11 @@ test('a cancelled send is framed as a warning with the mark before the sentence 
 		const sentence = children[1]
 		assert.ok(sentence !== undefined, 'the sentence follows the mark')
 		assert.ok(isText(sentence), 'the sentence is its own text node')
-		assert.equal(renderedText(sentence), TX_NOTHING_SENT)
+		assert.equal(renderedText(sentence), NOTHING_SENT_SENTENCE)
 	}
 })
 
-// The refusal the adapter raises for a send says nothing was sent, and that sentence cannot be rendered when the wallet may have broadcast the transaction: the panel states the executor's classification instead.
+// The refusal the adapter raises for a send says nothing was sent.
 test('a non-4001 send failure with no hash says the transaction may have reached the chain', () => {
 	const error = toAppError(toWalletError({ code: -32603, message: 'Internal JSON-RPC error' }))
 	const tx: TxState = { status: 'failed', epoch: 2, flow: 'gwei', hashes: [], sentSteps: [], error, failedStep: 'send-unreported', unreportedStep: 'other' }
@@ -441,8 +446,7 @@ test('a non-4001 send failure with no hash says the transaction may have reached
 	assert.ok(!rendered.includes(TX_NOTHING_SENT_UNCHARGED), 'the class that may have reached the chain may not borrow the sentence the class that proves it did not')
 })
 
-// A send the wallet answers with something that is not a hash records no step, so the settlement names the one it took: the approval is the press whose step may now stand, and a reader who is not told may retry believing no standing grant exists.
-// The approval's mining is not what this state knows, so the allowance is stated as the fact that approval may now have made real, and the sentences that rest on a receipt stay off the state.
+// A send the wallet answers with something that is not a hash records no step.
 test('a renewal whose approval went unreported states the allowance it may have left standing', () => {
 	const error: AppError = { kind: 'transport', message: 'your wallet did not answer with a transaction hash' }
 	const settled = nextState(actions.renewalSettled(ethState({ status: 'pending', epoch: 2, flow: 'eth', sentSteps: [] }, null, 'approve'), { epoch: 2, flow: 'eth', outcome: { status: 'failed', hashes: [], error, failedStep: 'send-unreported' }, unreportedStep: 'approval' }))
@@ -466,7 +470,7 @@ test('a renewal whose only step went unreported claims no allowance', () => {
 	assert.ok(!rendered.includes('so an allowance for the quoted amount'))
 })
 
-// A failure that stopped before any wallet was asked for a transaction is the one class that proves nothing reached the chain, so the panel states what it cost and the error sentence beside it says only what went wrong.
+// A failure that stopped before any wallet was asked for a transaction is the one class that proves nothing reached the chain.
 test('a failure before the first transaction says nothing was sent and nothing was charged', () => {
 	const state = ethState({
 		status: 'failed',
@@ -483,7 +487,7 @@ test('a failure before the first transaction says nothing was sent and nothing w
 	assert.ok(rendered.includes(TX_NOTHING_SENT_UNCHARGED))
 	assert.ok(!rendered.includes('did not report a transaction hash'), 'a step no wallet was asked for cannot be described as possibly broadcast')
 
-	// A flow that already sent a transaction and then failed before its next one has sent something, so the sentence is the one class's alone: the record editor's queue is the flow that still has a next step to stop at.
+	// A flow that already sent a transaction and then failed before its next one has sent something.
 	const afterSending = recordsTxState({
 		status: 'failed',
 		epoch: 2,
@@ -496,8 +500,7 @@ test('a failure before the first transaction says nothing was sent and nothing w
 	assert.ok(!renderedText(viewRecords(afterSending, actions)).includes(TX_NOTHING_SENT_UNCHARGED), 'a flow that already sent a transaction may not say nothing was sent')
 })
 
-// The approval's own receipt never answered: the executor recorded the hash and reports what it could not read, so whether that approval was mined is unknown to this page.
-// The sentence therefore hedges the allowance rather than stating it, and the claims a confirmation would make are exactly what it may not make.
+// The approval's own receipt never answered: the executor recorded the hash and reports what it could not read.
 test('a renewal whose approval receipt could not be read states the approval was sent and an unknown outcome', () => {
 	const state = ethState({
 		status: 'failed',
@@ -519,8 +522,7 @@ test('a renewal whose approval receipt could not be read states the approval was
 	assert.ok(rendered.includes('press Read above the tabs'))
 })
 
-// A superseded flow can stop with the approval already sent, and only the record it kept can tell that approval apart from the renewal: without the disclosure the reader sees a hash and a flow that stopped, and nothing about the allowance it may have left standing.
-// The receipt that flow was waiting for is not what the state knows, so the allowance is stated as the fact that would make it real, and a record that names the renewal states nothing about one.
+// A superseded flow can stop with the approval already sent.
 test('a superseded renewal whose record names the approval states the allowance it may have left standing', () => {
 	const withApproval = renderedText(viewRenewal(ethState({ status: 'superseded', epoch: 3, flow: 'eth', cause: 'wallet', hashes: [HASH], sentSteps: ['approval'] }, null, 'approve'), actions))
 	assert.ok(withApproval.includes('The transactions below were sent before it stopped'))
@@ -544,7 +546,7 @@ test('an unanswered prompt with nothing submitted keeps the unknown-submission s
 	assert.ok(!rendered.includes('already went to your wallet'))
 })
 
-// A live region flagged busy has its own content changes withheld, so the flag belongs to the flows the page is still waiting on: the pending line and the receipt wait a late answer leads to keep it, and both terminal holds — a prompt the wallet never answered and a flow a wallet or chain move stopped — carry none, because the sentence naming the reload is the announcement that state exists for.
+// A live region flagged busy has its own content changes withheld.
 test('only a line about a flow the page is still waiting on is flagged busy', () => {
 	const pending = ethState({ status: 'pending', epoch: 2, flow: 'eth', sentSteps: [] }, null, 'renew')
 	const pendingLines = elementsWhere(viewRenewal(pending, actions), 'aria-busy', 'true')
@@ -566,7 +568,7 @@ test('only a line about a flow the page is still waiting on is flagged busy', ()
 	assert.ok(renderedText(viewRenewal(stopped, actions)).includes('A transaction it already sent may still be mined'))
 })
 
-// The other fact an `unanswered` slice holds: the wallet answered after this page stopped waiting, which the store records as a step that arrived past the count it took when the prompt went unanswered.
+// The other fact an `unanswered` slice holds: the wallet answered after this page stopped waiting.
 test('a wallet that answers after the prompt timed out says so and names what it submitted', () => {
 	const held = actions.txSignatureUnanswered(ethState({ status: 'pending', epoch: 2, flow: 'eth', sentSteps: [] }, null, 'renew'), { epoch: 2 })
 	assert.deepEqual(held.tx, { status: 'unanswered', epoch: 2, flow: 'eth', sentSteps: [], stepsWhenPromptUnanswered: 0 })
@@ -579,13 +581,13 @@ test('a wallet that answers after the prompt timed out says so and names what it
 	assert.ok(rendered.includes('The renewal already went to your wallet.'))
 	assert.ok(rendered.includes(`Check your wallet for that transaction. Reload this page to start again. ${READ_HELD_BY_SEND_ONLY}`))
 	assert.ok(!rendered.includes(SEND_SLOT_HELD_CLAUSE), 'the wallet answered, so this render states the send as in progress: the shared clause would word that one wait a second way')
-	// The wait this render states names the send alone, so what this case forbids is the unanswered sentence itself, which claims the wallet never answered and that nothing else can start.
+	// The wait this render states names the send alone, so what this case forbids is the unanswered sentence itself.
 	assert.ok(!rendered.includes('has not answered the confirmation prompt, so whether it sent a transaction is unknown'))
 	assert.ok(!rendered.includes('may still be mined'))
 	assert.ok(!rendered.includes('Renewal confirmed.'))
 })
 
-// The read that shows whether a late transaction landed is the one this render freezes, because the flow is still waiting for that receipt: no panel may name it, and all three state the wait in the one wording.
+// The read that shows whether a late transaction landed is the one this render freezes.
 test('a late answer states in every panel that the read cannot start', () => {
 	const records = recordsTxState({ status: 'unanswered', epoch: 2, flow: 'records', sentSteps: ['other'], stepsWhenPromptUnanswered: 0 }, { status: 'loading' })
 	const renew = ethState({ status: 'unanswered', epoch: 2, flow: 'eth', sentSteps: ['other'], stepsWhenPromptUnanswered: 0 }, null, 'renew')
@@ -628,7 +630,7 @@ function recordsWritableState(draft: string): State {
 	const node = namehash('vitalik.eth')
 	return {
 		...state,
-		nameEntry: { draft, error: null, filled: null, submitted: null },
+		nameEntry: { draft, error: null, submitted: null },
 		records: {
 			...state.records,
 			name: 'vitalik.eth',
@@ -646,7 +648,7 @@ function recordsWritableState(draft: string): State {
 	}
 }
 
-// The editable rows are the whole statement that the account may write, so the status region above them holds no sentence and no name, and a draft naming another name still disables the save with the reason beside it.
+// The editable rows are the whole statement that the account may write.
 test('the editable .eth rows state no writable sentence and refuse a save under another name', () => {
 	const sameName = renderedText(viewRecords(recordsWritableState(''), actions))
 	assert.ok(!sameName.includes('Writable:'))
@@ -656,7 +658,7 @@ test('the editable .eth rows state no writable sentence and refuse a save under 
 	assert.ok(otherName.includes("The name in the name box has not been read for vitalik.eth's records, and this save writes them. Press Read above the tabs."))
 })
 
-// The record editor draws no name field, so a refusal about the name has no control to point at it: it is rendered as `role="alert"` text with no `id` rather than dropped, which is the one placement `docs/STYLE.md` section 7 gives such a message.
+// The record editor draws no name field, so a refusal about the name has no control to point at it.
 test('the records panel renders a refusal about the name with no control of its own', () => {
 	const state = recordsWritableState('')
 	const message = "The name in the name box has not been read for vitalik.eth's records, and this save writes them. Press Read above the tabs."
@@ -669,97 +671,70 @@ test('the records panel renders a refusal about the name with no control of its 
 	assert.equal(Reflect.get(alerts[0]?.props ?? {}, 'id'), undefined)
 })
 
-// A settlement that may have moved the chain starts a re-read, so what a panel says about what it sent cannot come from that read: at the loading instant there is no value on screen, and after a failed re-read there never will be.
-// The queue is what names the record either way, because the read it was planned from is gone.
-test('the records panel names the record a stopped queue stopped at while the re-read is still loading', () => {
+// A settlement that may have moved the chain starts a re-read.
+test('the records panel counts what a stopped save sent while the re-read is still loading', () => {
 	const tx: TxState = { status: 'failed', epoch: 2, flow: 'records', hashes: [HASH], sentSteps: ['other'], error: { kind: 'transport', message: 'the node did not answer' }, failedStep: 'before-send' }
-	const state = recordsTxState(tx, { status: 'loading' }, ['text:url', 'contenthash'])
+	const state = recordsTxState(tx, { status: 'loading' })
 
 	const rendered = renderedText(viewRecords(state, actions))
-	assert.ok(rendered.includes('1 record went to your wallet before the queue stopped at the url text record, and 2 records of this save were never sent.'))
+	assert.ok(rendered.includes('This save sent 1 record before it stopped, so what this save left on chain is not confirmed here.'))
 	assert.ok(rendered.includes('Nothing more will be sent. Check the transactions below. Then re-read the records before trying again.'))
 	assert.ok(!rendered.includes('the values above are the ones the re-read answered'))
 	assert.ok(rendered.includes(HASH))
 })
 
-// A queue that stopped with one record left counts that record in the singular: the count and the verb beside it are the same number.
-test('a stopped queue with one record left says that record was never sent', () => {
-	const tx: TxState = { status: 'failed', epoch: 2, flow: 'records', hashes: [HASH], sentSteps: ['other'], error: { kind: 'transport', message: 'the node did not answer' }, failedStep: 'before-send' }
-	const state = recordsTxState(tx, { status: 'loading' }, ['contenthash'])
-
-	const rendered = renderedText(viewRecords(state, actions))
-	assert.ok(rendered.includes('1 record went to your wallet before the queue stopped at the Content hash record, and 1 record of this save was never sent.'))
-	assert.ok(!rendered.includes('1 record of this save were never sent'))
-	// The two classes this one is not: nothing reached the wallet here, so no line may say the wallet took the record.
-	assert.ok(!rendered.includes('no transaction hash reported'))
-	assert.ok(!rendered.includes('whether it was mined is not known here'))
-})
-
-// A record the wallet took without reporting a hash may already be broadcast, so the queue may not count it among the records never sent, and the records behind it are still counted.
-test('a record the wallet took with no hash is not counted among those never sent', () => {
+// A record the wallet took without reporting a hash may already be broadcast.
+test('a save the wallet took without a hash reports the records it already sent', () => {
 	const tx: TxState = { status: 'failed', epoch: 2, flow: 'records', hashes: [HASH], sentSteps: ['other'], error: { kind: 'transport', message: 'the node did not answer' }, failedStep: 'send-unreported', unreportedStep: null }
-	const state = recordsTxState(tx, { status: 'loading' }, ['contenthash', 'text:url'])
+	const state = recordsTxState(tx, { status: 'loading' })
 
 	const rendered = renderedText(viewRecords(state, actions))
-	assert.ok(rendered.includes('The Content hash record went to your wallet with no transaction hash reported, so it may still be mined, and 1 record after it was never sent.'))
-	assert.ok(rendered.includes('Nothing more will be sent. Check your wallet for it. Then re-read the records before trying again.'))
-	assert.ok(!rendered.includes('went to your wallet before the queue stopped'), 'the record the wallet took may still be mined, so the queue may not count it as never sent')
-	assert.ok(!rendered.includes('whether it was mined is not known here'))
+	assert.ok(rendered.includes('This save sent 1 record before it stopped, so what this save left on chain is not confirmed here.'))
+	assert.ok(!rendered.includes('your wallet did not report'), 'a hash came back, so the wallet took the request')
 	assert.ok(rendered.includes(HASH))
 })
 
-// A record whose receipt the failure interrupted was sent and may have been mined, so the queue may not count it among the records never sent either, and the hash it reported stays on screen.
-test('a record whose receipt could not be read is not counted among those never sent', () => {
+// A flow with no hash yet is the one shape that states what may have reached the chain rather than what was sent.
+test('a save with no hash behind it states what may have reached the chain', () => {
+	const tx: TxState = { status: 'failed', epoch: 2, flow: 'records', hashes: [], sentSteps: [], error: { kind: 'transport', message: 'the node did not answer' }, failedStep: 'send-unreported', unreportedStep: null }
+	const state = recordsTxState(tx, { status: 'loading' })
+
+	const rendered = renderedText(viewRecords(state, actions))
+	assert.ok(rendered.includes('Your wallet did not report a transaction hash for this transaction, so it may have reached the chain.'))
+	assert.ok(!rendered.includes('never sent'), 'a request the wallet took may have been broadcast')
+})
+
+// A transaction whose receipt read was interrupted was sent and may have been mined.
+test('a save whose receipt could not be read keeps the mining open', () => {
 	const tx: TxState = { status: 'failed', epoch: 2, flow: 'records', hashes: [HASH], sentSteps: ['other'], error: { kind: 'transport', message: 'the node did not answer' }, failedStep: 'receipt-unknown' }
-	const state = recordsTxState(tx, { status: 'loading' }, ['contenthash'])
+	const state = recordsTxState(tx, { status: 'loading' })
 
 	const rendered = renderedText(viewRecords(state, actions))
-	assert.ok(rendered.includes('The Content hash record was sent without a confirmed receipt, so whether it was mined is not known here'))
+	assert.ok(rendered.includes('This save sent 1 record before it stopped, so what this save left on chain is not confirmed here.'))
 	assert.ok(!rendered.includes('never sent'), 'a record whose receipt was not read may have been mined')
-	assert.ok(!rendered.includes('no transaction hash reported'))
 	assert.ok(rendered.includes(HASH))
 })
 
-test('the records panel counts what a reverted queue still had to send', () => {
+test('the records panel states what a reverted save left unsent', () => {
 	const tx: TxState = { status: 'reverted', epoch: 2, flow: 'records', hashes: [HASH], sentSteps: ['other'], reason: 'Unauthorised()' }
-	const state = recordsTxState(tx, { status: 'failed', error: { kind: 'transport', message: 'the node did not answer' } }, ['text:url', 'contenthash'])
+	const state = recordsTxState(tx, { status: 'failed', error: { kind: 'transport', message: 'the node did not answer' } })
 
 	const rendered = renderedText(viewRecords(state, actions))
-	assert.ok(rendered.includes('The write to the url text record reverted on chain: Unauthorised().'))
-	assert.ok(rendered.includes('the record after it was not sent'))
+	assert.ok(rendered.includes('The record write reverted on chain: Unauthorised().'))
+	assert.ok(rendered.includes('The transaction was mined, so its gas was consumed and no other record of this save was sent.'))
 	assert.ok(rendered.includes('the node did not answer'))
 	assert.ok(!rendered.includes('the values above are the ones the re-read answered'))
 })
 
-// A state the queue cannot name still says what reached the wallet, rather than claiming a record it does not know.
-test('a record settlement the queue cannot name reports what was sent without inventing a record', () => {
+// A save the wallet reported as cancelled after it had already sent a record keeps error style and states what it sent.
+test('a save cancelled after it sent a record states what it sent', () => {
 	const tx: TxState = { status: 'rejected', epoch: 2, flow: 'records', hashes: [HASH], sentSteps: ['other'] }
 	const state = recordsTxState(tx, { status: 'loading' })
 
 	const rendered = renderedText(viewRecords(state, actions))
-	assert.ok(rendered.includes('This save was sent without a confirmed receipt, so it may still be mined.'))
-	assert.ok(rendered.includes('Nothing more will be sent. Check the transactions below. Then re-read the records before trying again.'))
+	assert.ok(rendered.includes('This save sent 1 record before it stopped, so what this save left on chain is not confirmed here.'))
+	assert.ok(!rendered.includes('Nothing was sent'))
 	assert.ok(rendered.includes(HASH))
-})
-
-// The queue's head is the record in flight, and the count is what the queue still holds after it: the submitted steps cannot say this, because a record's receipt wait and the next record's signature prompt record the same count.
-test('the records panel names the record in flight and counts the queue behind it', () => {
-	const tx: TxState = { status: 'pending', epoch: 2, flow: 'records', sentSteps: ['other'] }
-	const state = recordsTxState(tx, { status: 'loading' }, ['text:url', 'contenthash', 'contenthash'])
-
-	const rendered = renderedText(viewRecords(state, actions))
-	assert.ok(rendered.includes('Saving the url text record, 2 records after it…'))
-	assert.ok(!rendered.includes('with every other action blocked'))
-})
-
-// A queue holding one record names that record as the last one in it, not as one queued behind the record being saved.
-test('the last record in the queue is named as the last one', () => {
-	const tx: TxState = { status: 'pending', epoch: 2, flow: 'records', sentSteps: ['other', 'other'] }
-	const state = recordsTxState(tx, { status: 'loading' }, ['contenthash'])
-
-	const rendered = renderedText(viewRecords(state, actions))
-	assert.ok(rendered.includes('Saving the Content hash record, the last record in the queue'))
-	assert.ok(!rendered.includes('with the last record in the queue'))
 })
 
 test('the .gwei settlement states what it sent while the re-read is still loading', () => {
@@ -785,7 +760,7 @@ test('the .gwei settlement states the same thing after the re-read fails', () =>
 	assert.ok(!rendered.includes('the expiry above is the chain answer from the re-read'))
 })
 
-// One settlement, not a log: the block names the transaction, says how it settled, and keeps the hashes of what reached the wallet, whatever took the send slot afterwards.
+// One settlement, not a log: the block names the transaction, says how it settled.
 const RENEWAL_RETAINED_SUBJECTS: readonly RetainedSubject[] = ['gwei-renewal', 'eth-approval', 'eth-renewal']
 const RETAINED_CASES: readonly (readonly [SettledTxStatus, string])[] = [
 	['confirmed', 'the .eth renewal was confirmed on chain'],
@@ -807,7 +782,7 @@ for (const [status, fragment] of RETAINED_CASES) {
 	})
 }
 
-// The approval and the renewal are two presses under one flow tag, so the retained record carries the press: the ordinary two-step path keeps the approval's hash while the renewal is still the panel's pending line, and a sentence keyed by the flow would name that hash as the renewal.
+// The approval and the renewal are two presses under one flow tag.
 test('a retained approval names the approval rather than the renewal it pays for', () => {
 	const state = ethState({ status: 'idle', epoch: 3, flow: 'eth' }, { subject: 'eth-approval', status: 'confirmed', hashes: [HASH] })
 	const rendered = renderedText(viewRetainedSend(state, RENEWAL_RETAINED_SUBJECTS))
@@ -827,7 +802,7 @@ test('a page that has not sent anything renders no retained block', () => {
 	assert.equal(viewRetainedSend(ethState({ status: 'idle', epoch: 0, flow: 'eth' }), RENEWAL_RETAINED_SUBJECTS), null)
 })
 
-// The sentence and the hashes it introduces are announced as one polite region, so a reader learns what the previous flow left without a second announcement per hash.
+// The sentence and the hashes it introduces are announced as one polite region.
 test('the retained block carries the sentence and the hashes in one live region', () => {
 	const state = ethState({ status: 'idle', epoch: 3, flow: 'eth' }, { subject: 'eth-renewal', status: 'unconfirmed', hashes: [HASH] })
 	const vnode = viewRetainedSend(state, RENEWAL_RETAINED_SUBJECTS)
@@ -836,7 +811,7 @@ test('the retained block carries the sentence and the hashes in one live region'
 	assert.equal(vnode.props.role, 'status')
 })
 
-// The link is reached through the settlement that renders it, because the module exports no renderer of its own: `viewTxStatus` is the one caller inside `ui/tx-status.ts`, so a case reads the link a panel shows rather than a second surface beside it.
+// The link is reached through the settlement that renders it.
 function settlementLink(): ElementVNode {
 	const links = elementTree(viewRenewal(ethState({ status: 'confirmed', epoch: 2, flow: 'eth', hashes: [HASH], sentSteps: ['other'] }), actions)).filter((element) => element.tag === 'a')
 	const [link] = links
@@ -844,7 +819,7 @@ function settlementLink(): ElementVNode {
 	return link
 }
 
-// The page links away from itself once: the anchor carries the transaction's Etherscan address, opens it in a new tab, and tells that page nothing about where the reader came from.
+// The page links away from itself once: the anchor carries the transaction's Etherscan address, opens it in a new tab.
 test('a transaction hash is a link to Etherscan that opens in a new tab', () => {
 	const link = settlementLink()
 
@@ -854,7 +829,7 @@ test('a transaction hash is a link to Etherscan that opens in a new tab', () => 
 	assert.equal(attributeOf(link, 'rel'), 'noreferrer noopener')
 })
 
-// The visible text says where the link goes; the announcement says the one thing that text cannot, and it repeats the visible sentence first so the accessible name still contains the name the reader sees.
+// The visible text says where the link goes; the announcement says the one thing that text cannot.
 test('the link names the transaction and announces that it leaves the page', () => {
 	const link = settlementLink()
 	const sentence = `View the transaction hash (${HASH}) on Etherscan`
@@ -875,7 +850,7 @@ test('the external-link icon adds nothing to the accessible name', () => {
 	assert.equal(renderedText(icon), '', 'an icon inside the link may not add words to its name')
 })
 
-// The monospaced face belongs to the value alone: the hash is the one run inside the sentence that a reader compares character by character, so it is the only node carrying the class.
+// The monospaced face belongs to the value alone: the hash is the one run inside the sentence that a reader compares character by character.
 test('the hash alone carries the monospaced class, not the sentence around it', () => {
 	const link = settlementLink()
 
@@ -884,7 +859,7 @@ test('the hash alone carries the monospaced class, not the sentence around it', 
 	assert.equal(renderedText(marked[0] ?? null), HASH, 'the marked run is the hash and nothing else')
 })
 
-// One change covers every settlement, so each block that prints a hash prints this link: the statuses below are every settlement that carries one, and the retained block the one that outlives its flow.
+// One change covers every settlement, so each block that prints a hash prints this link.
 const HASH_SHOWING_CASES: readonly (readonly [SettledTxStatus, TxState])[] = [
 	['confirmed', { status: 'confirmed', epoch: 2, flow: 'eth', hashes: [HASH], sentSteps: ['other'] }],
 	['reverted', { status: 'reverted', epoch: 2, flow: 'eth', hashes: [HASH], reason: 'no reason given', sentSteps: [] }],
@@ -914,7 +889,7 @@ test('the retained block shows its hashes as Etherscan links', () => {
 	)
 })
 
-// The refusal copy names addresses the reader connects, so those stay plain text: the panel is rendered at a read that prints the holder, which is what makes the negative a check on the refusal rather than on a page that happens to render no anchor.
+// The refusal copy names addresses the reader connects, so those stay plain text.
 test('a panel that names addresses renders no link for them', () => {
 	const rendered = viewRecords(recordsRefusedState(), actions)
 	const tree = elementTree(rendered)

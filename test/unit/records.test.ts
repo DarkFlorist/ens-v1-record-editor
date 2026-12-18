@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { COIN_BTC, COIN_ETH, COIN_SOL } from '../../src/ens/coins.js'
-import { createRecordEntries, curatedRecordFields, diffRecords, recordEntryIsUnchanged, recordFieldKey, TEXT_RECORD_KEYS } from '../../src/ens/records.js'
+import { COIN_ETH } from '../../src/ens/coins.js'
+import { createRecordEntries, curatedRecordFields, diffRecords, recordEntryIsUnchanged, recordFieldKey } from '../../src/ens/records.js'
 import type { RecordChange, RecordEntry, RecordField, RecordRead } from '../../src/ens/records.js'
+
+// The coin types and the text keys the curated list holds are written here as literals, so the list moving fails in this file.
+const BTC_COIN_TYPE = 0n
+const SOL_COIN_TYPE = 501n
+const TEXT_RECORD_KEYS: readonly string[] = ['description', 'url', 'email', 'com.twitter', 'com.github', 'avatar']
 
 const ETH_ADDRESS = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'
 const OTHER_ADDRESS = '0x1111111111111111111111111111111111111111'
@@ -17,20 +22,20 @@ const IPFS_DISPLAY = 'ipfs://bafybeie5nqv6kd3qnfjupgvz34woh3oksc3iau6abmyajn7qvt
 // A different CID, and the bytes ENSIP-7 stores for it.
 const OTHER_CID = 'ipfs://bafybeia5eyombgegdwmvfzwisveadaaok2vdjkv5rklfdmcljysjrjc4km'
 const OTHER_CID_BYTES = '0xe301017012201d261cc098861d9952e6c8954801800e56aa34aabd8a9651b04b4e2498a45c53'
-// A resolver's value written with a longer codec varint than the codec needs: a readable encoding of the same CID, and not the bytes this app writes for it.
+// A resolver's value written with a longer codec varint than the codec needs.
 const NON_MINIMAL_BYTES = '0xe30101f0800012201d261cc098861d9952e6c8954801800e56aa34aabd8a9651b04b4e2498a45c53'
-// The form this app wrote before it read the namespace as a varint, which is one byte short and is now a value it cannot read.
+// The legacy one-byte-namespace form under test is one byte short of the varint form, so this app cannot read it.
 const SHORT_NAMESPACE_BYTES = '0xe3017012201d261cc098861d9952e6c8954801800e56aa34aabd8a9651b04b4e2498a45c53'
 const UNKNOWN_NAMESPACE_BYTES = '0xe901017012201d261cc098861d9952e6c8954801800e56aa34aabd8a9651b04b4e2498a45c53'
 // The bytes of a dag-cbor CID under the ipfs namespace: a value this app reads and has no encoder for.
 const DAG_CBOR_BYTES = '0xe301017112209d6c2be50f706953479ab9df2ce3edca90b68053c00b3004b7f0accbe1e8eedf'
-// The DNSLink fixture: a resolver holds a domain name as a dag-pb CID whose identity digest is the name's own text, and the row shows and takes that name.
+// The DNSLink fixture: a resolver holds a domain name as a dag-pb CID whose identity digest is the name's own text.
 const DNSLINK_BYTES = '0xe5010170000f6170702e756e69737761702e6f7267'
 const DNSLINK_TEXT = 'ipns://app.uniswap.org'
 
 const ETH_FIELD: RecordField = { kind: 'address', coinType: COIN_ETH }
-const BTC_FIELD: RecordField = { kind: 'address', coinType: COIN_BTC }
-const SOL_FIELD: RecordField = { kind: 'address', coinType: COIN_SOL }
+const BTC_FIELD: RecordField = { kind: 'address', coinType: BTC_COIN_TYPE }
+const SOL_FIELD: RecordField = { kind: 'address', coinType: SOL_COIN_TYPE }
 const URL_FIELD: RecordField = { kind: 'text', key: 'url' }
 const TWITTER_FIELD: RecordField = { kind: 'text', key: 'com.twitter' }
 const CONTENTHASH_FIELD: RecordField = { kind: 'contenthash' }
@@ -74,7 +79,7 @@ test('a fetched record becomes an untouched draft', () => {
 	assert.equal(changesOf(entries).length, 0)
 })
 
-// Every curated coin row is listed in every state, because the set of rows is decided by the curated list and never by the answer: a coin the read answered nothing for is a row whose landed value is empty, and a row inserted on landing would push every row under it, both adders and the save control down the panel as the answer arrived.
+// Every curated coin row is listed in every state, because the set of rows is decided by the curated list and never by the answer.
 test('every curated coin row is listed, and one the read answered nothing for holds an empty value', () => {
 	const reads: readonly RecordRead[] = [
 		{ field: ETH_FIELD, value: ETH_ADDRESS },
@@ -93,7 +98,7 @@ test('every curated coin row is listed, and one the read answered nothing for ho
 	assert.deepEqual(keysOf(entries).filter((key) => !key.startsWith('address:')), [...TEXT_RECORD_KEYS.map((key) => `text:${key}`), 'contenthash'])
 })
 
-// A name whose read answered nothing still renders the Ethereum row and every other curated coin's, each holding nothing: the rows are the form, and no answer decides whether one exists.
+// A name whose read answered nothing still renders the Ethereum row and every other curated coin's, each holding nothing.
 test('the curated rows are listed for a name that holds no record at all', () => {
 	const entries = createRecordEntries([])
 	assert.deepEqual(addressKeysOf(entries), ['address:60', 'address:0', 'address:2', 'address:3', 'address:501'])
@@ -107,7 +112,7 @@ test('an added coin row is listed while it is still empty', () => {
 	assert.deepEqual(addressKeysOf(entries), ['address:60', 'address:0', 'address:2', 'address:3', 'address:501', 'address:1234'])
 })
 
-// The curated list and an added row can name one record, and two rows for one record are a diff that refuses the save: the curated row is the one copy of it, and the added field names that row rather than adding a second.
+// The curated list and an added row can name one record, and two rows for one record are a diff that refuses the save.
 test('a coin added by number is one row when the curated list already names it', () => {
 	const empty = createRecordEntries([], [BTC_FIELD])
 	assert.deepEqual(addressKeysOf(empty), ['address:60', 'address:0', 'address:2', 'address:3', 'address:501'])
@@ -182,7 +187,7 @@ test('a content hash row starts from the CID its stored bytes name', () => {
 	assert.deepEqual(changesOf(entries), [])
 })
 
-// A resolver can hold an encoding of a CID that this app normalises rather than the bytes this app writes for it, and re-encoding that CID is not the bytes it holds: the row the box shows must still count as untouched.
+// A resolver can hold an encoding of a CID that this app normalises rather than the bytes this app writes for it.
 test('a stored content hash whose bytes are not the canonical encoding of their CID is not a change', () => {
 	assert.deepEqual(changesOf([entry(CONTENTHASH_FIELD, NON_MINIMAL_BYTES, OTHER_CID)]), [])
 })
@@ -195,7 +200,7 @@ test('a bare CID in a draft writes the bytes it names', () => {
 	assert.deepEqual(changesOf([entry(CONTENTHASH_FIELD, '', CID_V0)]), [{ field: CONTENTHASH_FIELD, value: IPFS_BYTES }])
 })
 
-// The raw bytes stay accepted as a draft because that is the form a stored value is copied from, and they are held to the content-hash format before anything is written.
+// The raw bytes stay accepted as a draft because that is the form a stored value is copied from.
 test('a raw hex content hash draft is accepted as it stands', () => {
 	assert.deepEqual(changesOf([entry(CONTENTHASH_FIELD, IPFS_BYTES, IPFS_BYTES)]), [])
 	assert.deepEqual(changesOf([entry(CONTENTHASH_FIELD, '', IPFS_BYTES)]), [{ field: CONTENTHASH_FIELD, value: IPFS_BYTES }])
@@ -208,7 +213,7 @@ test('a content hash value this app cannot read keeps its bytes in the row', () 
 	assert.deepEqual(changesOf(entries), [])
 })
 
-// A value this app wrote before it read the namespace as a varint is now one it cannot read, and read as a stored value that is the row's own sentence rather than a save's error: the row keeps the bytes the resolver holds and the untouched record writes nothing.
+// The legacy one-byte-namespace form is one byte short of the varint form, so the row keeps bytes this app cannot read.
 test('a stored content hash in the old one-byte-namespace form keeps its bytes and is no change', () => {
 	const entries = createRecordEntries([{ field: CONTENTHASH_FIELD, value: SHORT_NAMESPACE_BYTES }])
 	const row = entries.find((candidate) => recordFieldKey(candidate.field) === 'contenthash')
@@ -216,7 +221,7 @@ test('a stored content hash in the old one-byte-namespace form keeps its bytes a
 	assert.deepEqual(changesOf(entries), [], 'the untouched short-form record sends no transaction')
 })
 
-// A value this app can read but cannot send back keeps its bytes as well, and for a different reason: a box holding the CID would carry a draft the encoder refuses, and one such row would refuse every other row of the name's save.
+// A value this app can read but cannot send back keeps its bytes as well.
 test('a content hash whose codec this app cannot store keeps its bytes in the row and writes nothing', () => {
 	const entries = createRecordEntries([{ field: CONTENTHASH_FIELD, value: DAG_CBOR_BYTES }])
 	const row = entries.find((candidate) => recordFieldKey(candidate.field) === 'contenthash')
@@ -235,7 +240,7 @@ test('clearing a content hash writes an empty value', () => {
 	assert.deepEqual(changesOf([entry(CONTENTHASH_FIELD, IPFS_BYTES, '')]), [{ field: CONTENTHASH_FIELD, value: '' }])
 })
 
-// A DNSLink row is edited in the name its bytes hold, so the row starts from that name and the name typed back is the bytes the resolver holds rather than a change to write.
+// A DNSLink row is edited in the name its bytes hold.
 test('a DNSLink value starts from its name and its name is no change', () => {
 	const entries = createRecordEntries([{ field: CONTENTHASH_FIELD, value: DNSLINK_BYTES }])
 	const row = entries.find((candidate) => recordFieldKey(candidate.field) === 'contenthash')
@@ -263,7 +268,7 @@ test('an invalid content hash is a field error', () => {
 	assert.deepEqual(result.ok === false ? result.error.field : null, 'contenthash')
 })
 
-// Hex bytes are how a resolver stores an address and a content hash, so the canonicaliser accepts them as the stored form and cannot check them by encoding, which is what the checks below are for.
+// Hex bytes are how a resolver stores an address and a content hash.
 test('hex bytes no address of the coin produces are refused instead of written', () => {
 	const result = diffRecords([entry(BTC_FIELD, '', '0xdeadbeef')])
 	assert.equal(result.ok, false)
@@ -282,7 +287,7 @@ test('a hex ETH address of the wrong length is refused', () => {
 	])
 })
 
-// `0x` is the encoded value `encodeContenthash('')` returns for a cleared record, so it is the empty record rather than a CID that failed to parse: the form's own clearing value is accepted, and neither an empty record nor an emptied one registers as a change.
+// `0x` is the encoded value `encodeContenthash('')` returns for a cleared record.
 test('the cleared content hash is an encoded value and not a malformed CID', () => {
 	assert.deepEqual(changesOf([entry(CONTENTHASH_FIELD, '', '0x')]), [])
 	assert.deepEqual(changesOf([entry(CONTENTHASH_FIELD, '0x', '')]), [])
@@ -298,7 +303,7 @@ test('a malformed content hash is refused as bytes too', () => {
 	])
 })
 
-// The pasted hex path takes the bytes a resolver holds, so it takes the canonical form and refuses the one-byte-namespace form this app no longer reads: the refusal is the row's own sentence, raised where the bytes would otherwise be written.
+// The pasted hex path takes the bytes a resolver holds, so it accepts the canonical form and refuses the legacy one-byte-namespace form, which this app cannot read.
 test('a pasted content hash whose namespace is one byte short is refused', () => {
 	const result = diffRecords([entry(CONTENTHASH_FIELD, '', SHORT_NAMESPACE_BYTES)])
 	assert.equal(result.ok, false)
@@ -309,7 +314,7 @@ test('a pasted content hash whose namespace is one byte short is refused', () =>
 })
 
 test('every byte form a coin produces is still writable', () => {
-	// A 20-byte base58check hash, a 20-byte segwit witness program, a 32-byte Solana key, and an uncurated coin's bytes: the values a resolver holds and a draft may carry.
+	// A 20-byte base58check hash, a 20-byte segwit witness program, a 32-byte Solana key.
 	assert.equal(changesOf([entry(BTC_FIELD, '', '0x00112233445566778899aabbccddeeff00112233')]).length, 1)
 	assert.equal(changesOf([entry(BTC_FIELD, '', '0x00751e76e8199196d454941c45d1b3a323f1433bd6')]).length, 1)
 	assert.equal(changesOf([entry(SOL_FIELD, '', '0x0000000000000000000000000000000000000000000000000000000000000000')]).length, 1)

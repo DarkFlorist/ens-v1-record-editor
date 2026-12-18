@@ -18,7 +18,7 @@ export type NameEntryProps = {
 	readonly onKeyDown: (state: State, payload: Event) => Dispatchable<State>
 	// One refusal, and it is the page's only name-level one: a name the entry or the parser refuses, or a name in neither system.
 	readonly error: AppError | null
-	// The page's one send slot as this render found it: `free` leaves both controls usable, `progressing` disables them and draws the wait, and `stuck` keeps them disabled while the panel or the strip states why no wait is drawn.
+	// The page's one send slot as this render found it: `free` leaves both controls usable, `progressing` disables them and draws the wait, and `stuck` keeps them disabled while the panel that owns the flow states why no wait is drawn.
 	readonly sendSlot: SendSlotHold
 }
 

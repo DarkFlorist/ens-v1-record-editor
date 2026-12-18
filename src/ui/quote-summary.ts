@@ -57,11 +57,11 @@ export type OwnerRowProps = {
 }
 
 // Anyone may pay to renew a name, so the row reports an owner that is not your account rather than gating the renewal: the fee buys the expiry alone.
-// The row carries a class of its own because its height is reserved for the sentence it states: an account is 42 characters with no break opportunity in it, so the row takes more lines at a narrow window than a sentence of the same length would, and the sheet reserves one line at a wide window and three below its step, which is what the row's own forms measure (docs/STYLE.md, section 9.2).
+// The row carries a class of its own because the account it names is 42 characters with no break opportunity in it, so the row states an address where a sentence of the same length takes a different number of lines at a narrow window.
 // The row is one labelled line, so its lead and the full stop after its address are decided by the round with the slot's own content: a read this panel is not running states no sentence, and the address span the landing fills stays on the page holding nothing.
 export function viewOwnerRow(props: OwnerRowProps): VNode<State> {
 	const line = ownerRowLine(props)
-	return h<State>('p', { class: 'panel__meta panel__owner' }, line.status === 'empty' ? [addressSlot([])] : viewSlotLine(line))
+	return h<State>('p', { class: 'panel__meta' }, line.status === 'empty' ? [addressSlot([])] : viewSlotLine(line))
 }
 
 // The row's parts, decided by the round: no sentence at all for a read this panel is not running, the lead and the full stop around the wait while it runs, and the answer's own sentence once it lands.
@@ -110,8 +110,8 @@ export function viewQuoteSummary(props: QuoteSummaryProps): VNode<State> {
 	return viewQuoteBlock('eth-quote-title', refusedSentence(answer, decision), [
 		viewQuoteLine('quote__line', 'New expiry: ', ethExpiryLine(answer, decision, props.durationSeconds), '.'),
 		viewQuoteLine('quote__total', 'Total: ', ethTotalLine(answer, decision, props.durationSeconds), '.'),
-		viewQuoteLine('quote__line quote__line--balance', 'Your USDC balance: ', ethBalanceLine(answer), '.'),
-		viewQuoteLine('quote__line quote__line--allowance', 'Your USDC allowance to ENS: ', ethAllowanceLine(answer), '.'),
+		viewQuoteLine('quote__line', 'Your USDC balance: ', ethBalanceLine(answer), '.'),
+		viewQuoteLine('quote__line', 'Your USDC allowance to ENS: ', ethAllowanceLine(answer), '.'),
 	])
 }
 
@@ -135,7 +135,7 @@ export function viewGweiQuoteSummary(props: GweiQuoteSummaryProps): VNode<State>
 // One section, one heading: the two systems price a renewal differently and say so in different lines, but the block a reader looks at is the same block, so its markup is written once.
 // Each block names its own heading, so the id is unique in the document whether one price block or both are on screen.
 // The refusal paragraph is the block's own slot and is on the page in every state, so a refused decision's sentence lands in an element that was already there rather than in one inserted with its role.
-// Every line is rendered in every state too, so the block's frame and its heading are the same before and after an answer arrives, and each line and the refusal slot keep their line while they hold nothing: the stylesheet reserves one line of each one's own type, and a second line for the two lines whose figure needs a second one in a narrow column, so a refused decision empties the lines it refuses and a refusal that needs more than its reserved line grows the slot at the block's foot alone (docs/DESIGN.md, "The tabbed shell and the one name").
+// Every line is rendered in every state too, so the block's frame and its heading are the same before and after an answer arrives: a refused decision empties the lines it refuses and states its sentence in the refusal slot at the block's foot, and the block's height follows the lines it states.
 function viewQuoteBlock(titleId: string, refusal: string | null, lines: readonly VNode<State>[]): VNode<State> {
 	return h<State>('section', { class: 'quote', 'aria-labelledby': titleId }, [
 		h<State>('h3', { class: 'quote__title', id: titleId }, text('Price and new expiry')),
@@ -154,7 +154,7 @@ function refusedSentence(answer: RoundAnswer<RenewalAnswer>, decision: RenewalDe
 }
 
 // One line is its label, the slot the value lands in, and the full stop that closes the sentence: the label and the punctuation are siblings rendered in both states, so the reader sees which value is still missing rather than a mark alone.
-// A line whose slot holds nothing states nothing, label and punctuation included, and keeps the line box the stylesheet reserves for it: `viewSlotLine` in `ui/status.ts` is the one rule every labelled line follows, and the reserved box is what keeps the block's other lines where they are when this one empties.
+// A line whose slot holds nothing states nothing, label and punctuation included: `viewSlotLine` in `ui/status.ts` is the one rule every labelled line follows.
 // `answeredLine` is what leaves that slot empty, for a read this panel is not running and for a landed answer that carries no figure for the line.
 // A line a refused decision leaves empty is that same empty line, because the refusal states its sentence in the block's own slot rather than in the line: a figure this app will not send takes no total, and a sentence that is not a value takes no value's line.
 // The full stop that closes a line of either block is the tail, written once per line at the call site and rendered in one place as a sibling of the slot rather than as the last character of the value: a line reads its label, its wait and its full stop in that order, and a total is punctuated while the round runs exactly as it is once the answer lands.
@@ -175,19 +175,29 @@ function answeredLine<T>(answer: RoundAnswer<T>, value: (landed: T) => SlotValue
 	return value(answer.answer)
 }
 
+// A figure the renewal produces exists only for a name this app can renew whose decision accepts it, and the line reads the figure from that decision: this is the one rule all four lines share.
+type ReadyRenewalDecision = Extract<RenewalDecision, { readonly status: 'ready' }>
+
+function readyDecision(answer: RenewalAnswer, decision: RenewalDecision | null): ReadyRenewalDecision | null {
+	if (!hasRenewal(answer.info.state) || decision === null || decision.status !== 'ready') return null
+	return decision
+}
+
 // The line states the one figure the state sentence above it does not: the expiry the renewal produces, which is an outcome and so exists only where the decision accepts.
 function ethExpiryLine(answer: RoundAnswer<EthQuoteAnswer>, decision: EthRenewalDecision | null, durationSeconds: bigint): SlotValue {
 	return answeredLine(answer, (landed) => {
-		if (!hasRenewal(landed.info.state) || decision === null || decision.status !== 'ready') return NOTHING_TO_STATE
-		return valueLine(formatDate(renewedExpirySeconds(decision.info.expiry, durationSeconds)))
+		const ready = readyDecision(landed, decision)
+		if (ready === null || ready.kind !== 'eth') return NOTHING_TO_STATE
+		return valueLine(formatDate(renewedExpirySeconds(ready.info.expiry, durationSeconds)))
 	})
 }
 
-// A total exists only for a renewal the decision accepts: a refusal still carries a price quoted for another period, or a balance that cannot pay for it, and printing it as a total would name an amount this app will not send, so a refused decision leaves this line empty and states its sentence at the block's foot, with the line's own box reserved so the balance and allowance under it do not move.
+// A total exists only for a renewal the decision accepts: a refusal still carries a price quoted for another period, or a balance that cannot pay for it, and printing it as a total would name an amount this app will not send, so a refused decision leaves this line empty and states its sentence at the block's foot.
 function ethTotalLine(answer: RoundAnswer<EthQuoteAnswer>, decision: EthRenewalDecision | null, durationSeconds: bigint): SlotValue {
 	return answeredLine(answer, (landed) => {
-		if (!hasRenewal(landed.info.state) || decision === null || decision.status !== 'ready') return NOTHING_TO_STATE
-		return valueLine(`${formatUsdc(decision.quote.quoteUnits)} for ${formatRenewalPeriod(durationSeconds)}`)
+		const ready = readyDecision(landed, decision)
+		if (ready === null || ready.kind !== 'eth') return NOTHING_TO_STATE
+		return valueLine(`${formatUsdc(ready.quote.quoteUnits)} for ${formatRenewalPeriod(durationSeconds)}`)
 	})
 }
 
@@ -203,8 +213,9 @@ function ethAllowanceLine(answer: RoundAnswer<EthQuoteAnswer>): SlotValue {
 // The same rule as the `.eth` line: the expiry the name holds is the state sentence's, so this line states only the second one an accepted renewal produces.
 function gweiExpiryLine(answer: RoundAnswer<GweiQuoteAnswer>, decision: GweiRenewalDecision | null): SlotValue {
 	return answeredLine(answer, (landed) => {
-		if (!hasRenewal(landed.info.state) || decision === null || decision.status !== 'ready') return NOTHING_TO_STATE
-		return valueLine(formatDate(renewedExpirySeconds(decision.info.expiry, decision.terms.durationSeconds)))
+		const ready = readyDecision(landed, decision)
+		if (ready === null || ready.kind !== 'gwei') return NOTHING_TO_STATE
+		return valueLine(formatDate(renewedExpirySeconds(ready.info.expiry, ready.terms.durationSeconds)))
 	})
 }
 
@@ -216,10 +227,11 @@ function gweiBalanceLine(answer: RoundAnswer<GweiQuoteAnswer>): SlotValue {
 	return answeredLine(answer, (landed) => valueLine(formatEth(landed.balanceWei)))
 }
 
-// The `.gwei` total is the `.eth` one in both of its forms: a refusal carries the fee terms it worked out on the way to the balance that cannot fund them, and that figure is one this app will not send, so a refused decision leaves this line empty and states its sentence at the block's foot, with the line's own box reserved so nothing above or below it moves.
+// The `.gwei` total is the `.eth` one in both of its forms: a refusal carries the fee terms it worked out on the way to the balance that cannot fund them, and that figure is one this app will not send, so a refused decision leaves this line empty and states its sentence at the block's foot.
 function gweiTotalLine(answer: RoundAnswer<GweiQuoteAnswer>, decision: GweiRenewalDecision | null): SlotValue {
 	return answeredLine(answer, (landed) => {
-		if (!hasRenewal(landed.info.state) || decision === null || decision.status !== 'ready') return NOTHING_TO_STATE
-		return valueLine(`${formatEth(decision.terms.costWei)} for ${formatRenewalPeriod(decision.terms.durationSeconds)}`)
+		const ready = readyDecision(landed, decision)
+		if (ready === null || ready.kind !== 'gwei') return NOTHING_TO_STATE
+		return valueLine(`${formatEth(ready.terms.costWei)} for ${formatRenewalPeriod(ready.terms.durationSeconds)}`)
 	})
 }

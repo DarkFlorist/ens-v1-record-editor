@@ -1,12 +1,13 @@
-// No request this client makes runs before the provider has confirmed Ethereum mainnet, except the `eth_chainId` request that performs the check itself (docs/DESIGN.md).
+// No request this client makes runs before the provider has confirmed Ethereum mainnet, except the `eth_chainId` request that performs the check itself.
 import { CHAIN_ID, MAX_TIMESTAMP_SECONDS } from '../ens/addresses.js'
+import { isHexBytes } from '../ens/addresses.js'
 import type { Address, Hex } from '../ens/addresses.js'
 
-// A failure the wallet reports reaches a panel through its message, so the provider's own wording, the request's method name, and its numeric code stay out of it: they tell a developer what happened, and the reader of the panel needs only what did not come back and what to do about it (docs/STYLE.md, sections 7 and 10.4).
+// A failure the wallet reports reaches a panel through its message, so the provider's own wording, the request's method name, and its numeric code stay out of it: they tell a developer what happened, and the reader of the panel needs only what did not come back and what to do about it.
 export const TRY_AGAIN_TEXT = 'Reload this page to try again.'
 const READ_NOT_ANSWERED_TEXT = `The read did not come back from your wallet, so nothing was shown. ${TRY_AGAIN_TEXT}`
 const READ_TIMED_OUT_TEXT = `The read did not come back from your wallet in time, so nothing was shown. ${TRY_AGAIN_TEXT}`
-// Exported for `wallet/eip1193.ts`, which asks the wallet for the same chain id (docs/STYLE.md, section 3).
+// Exported for `wallet/eip1193.ts`, which asks the wallet for the same chain id.
 export const UNREADABLE_CHAIN_TEXT = 'Your wallet did not report which chain it is on, so nothing was read. Switch your wallet to Ethereum mainnet, then try again.'
 const UNREADABLE_BLOCK_TEXT = `The latest block did not come back from your wallet in a form this app can read, so nothing was shown. ${TRY_AGAIN_TEXT}`
 const UNREADABLE_CALL_TEXT = `The contract's answer did not come back from your wallet in a form this app can read, so nothing was shown. ${TRY_AGAIN_TEXT}`
@@ -107,13 +108,13 @@ export type ChainClientOptions = {
 // The bound every provider request is raced against: long enough for a person to read a prompt they were just shown, short enough that a wallet which has not answered is reported to the user instead of looking like nothing happened.
 // The signature request in `wallet/provider-ports.ts` is bounded by this same figure and imports it from here, so one definition serves both.
 export const DEFAULT_TIMEOUT_MILLIS = 15_000
-const HEX_QUANTITY = /^0x[0-9a-fA-F]+$/
-const HEX_DATA = /^0x([0-9a-fA-F]{2})*$/
+// The shape every JSON-RPC quantity arrives in, exported because `wallet/eip1193.ts` reads the chain id out of the same shape and one definition serves both.
+export const HEX_QUANTITY = /^0x[0-9a-fA-F]+$/
 
 // The largest value a uint256 can hold, and the ceiling `readBalance` and `readTransactionCount` both pass to `readQuantity`: a node answers a quantity as a hex string of any length and `BigInt` accepts all of it, so an answer is bounded where it is decoded rather than trusted to be small.
 // The ceiling is there for the native balance: the `.gwei` plan compares that balance against a fee, so a balance past the ceiling would satisfy a precondition no account could ever satisfy.
 // On the account's transaction count it rejects only an answer a uint256 cannot hold, because `checkReplacement` in `wallet/executor.ts` already reads any count above the nonce as `replaced` after one more receipt read: the comparison against the nonce is what guards that read, not the ceiling.
-export const MAX_UINT256_QUANTITY = 2n ** 256n - 1n
+const MAX_UINT256_QUANTITY = 2n ** 256n - 1n
 
 export function createChainClient(options: ChainClientOptions): ChainClient {
 	const timeoutMillis = options.timeoutMillis ?? DEFAULT_TIMEOUT_MILLIS
@@ -176,7 +177,7 @@ export function createChainClient(options: ChainClientOptions): ChainClient {
 			if (call.valueWei !== undefined) transaction.value = toHexQuantity(call.valueWei)
 			const blockTag = call.blockNumber === undefined ? 'latest' : toHexQuantity(call.blockNumber)
 			const result = await request('eth_call', [transaction, blockTag])
-			if (!isHexData(result)) throw new RpcTransportError(UNREADABLE_CALL_TEXT)
+			if (!isHexBytes(result)) throw new RpcTransportError(UNREADABLE_CALL_TEXT)
 			return result
 		},
 		readBalance: (account, blockNumber) => readQuantity('eth_getBalance', [account, blockNumber === undefined ? 'latest' : toHexQuantity(blockNumber)], UNREADABLE_BALANCE_TEXT, MAX_UINT256_QUANTITY),
@@ -215,12 +216,12 @@ function readTimestampField(source: Readonly<Record<string, unknown>>, field: st
 	return value
 }
 
-// A revert the provider reports without return data still has to arrive as a revert: a dry run reads it as "no permission", and calling it a transport failure would hide a real answer (docs/RESEARCH.md, section 11.8).
+// A revert the provider reports without return data still has to arrive as a revert: a dry run reads it as "no permission", and calling it a transport failure would hide a real answer.
 function toRpcError(cause: unknown): Error {
 	if (cause instanceof RpcTimeoutError || cause instanceof RpcRevertError || cause instanceof RpcChainError) return cause
 	if (!isRecord(cause)) return new RpcTransportError(READ_NOT_ANSWERED_TEXT)
 	const data = cause['data']
-	if (isHexData(data) && data.length > 2) return new RpcRevertError(data)
+	if (isHexBytes(data) && data.length > 2) return new RpcRevertError(data)
 	const code = typeof cause['code'] === 'number' ? cause['code'] : null
 	const message = typeof cause['message'] === 'string' ? cause['message'] : 'no message'
 	if (code === 3 || /revert/i.test(message)) return new RpcRevertError('0x')
@@ -229,8 +230,4 @@ function toRpcError(cause: unknown): Error {
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isHexData(value: unknown): value is Hex {
-	return typeof value === 'string' && HEX_DATA.test(value)
 }

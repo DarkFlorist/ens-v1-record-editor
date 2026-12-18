@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createChainClient, MAX_UINT256_QUANTITY, RpcChainError, RpcRevertError, RpcTimeoutError, RpcTransportError } from '../../src/chain/chain-client.js'
+import { createChainClient, RpcChainError, RpcRevertError, RpcTimeoutError, RpcTransportError, TRY_AGAIN_TEXT, UNREADABLE_CHAIN_TEXT } from '../../src/chain/chain-client.js'
 import type { ChainRequestPort, StartTimer } from '../../src/chain/chain-client.js'
 import { CHAIN_ID, MAX_TIMESTAMP_SECONDS, USDC } from '../../src/ens/addresses.js'
 import type { Address, Hex } from '../../src/ens/addresses.js'
 import { toAppError } from '../../src/errors.js'
 
 const HASH: Hex = `0x${'11'.repeat(32)}`
-const TRY_AGAIN_TEXT = 'Reload this page to try again.'
-const CHAIN_UNREADABLE_TEXT = 'Your wallet did not report which chain it is on, so nothing was read. Switch your wallet to Ethereum mainnet, then try again.'
 const BLOCK_UNREADABLE_TEXT = `The latest block did not come back from your wallet in a form this app can read, so nothing was shown. ${TRY_AGAIN_TEXT}`
 const CONTRACT_ANSWER_UNREADABLE_TEXT = `The contract's answer did not come back from your wallet in a form this app can read, so nothing was shown. ${TRY_AGAIN_TEXT}`
 const BALANCE_UNREADABLE_TEXT = `Your ETH balance did not come back from your wallet in a form this app can read, so nothing was shown. ${TRY_AGAIN_TEXT}`
@@ -82,7 +80,10 @@ test('a block timestamp past the shared bound is a transport error, and the boun
 	})
 })
 
-// A balance is a uint256 on chain, and a node answers it as a hex string of any length: a value above the maximum would satisfy a plan precondition no account could ever satisfy, so the read fails instead, and the maximum itself is still a balance this app reads.
+// The largest quantity a node may answer with is the uint256 maximum.
+const MAX_UINT256_QUANTITY = 2n ** 256n - 1n
+
+// A balance is a uint256 on chain, and a node answers it as a hex string of any length.
 test('a native balance above the uint256 maximum is a transport error, and the maximum itself is read', async () => {
 	const beyondMax = answering({ eth_chainId: '0x1', eth_getBalance: `0x${(MAX_UINT256_QUANTITY + 1n).toString(16)}` })
 	await assert.rejects(client(beyondMax.provider).readBalance(USDC), { name: 'RpcTransportError', message: BALANCE_UNREADABLE_TEXT })
@@ -143,7 +144,7 @@ test('an answer that is not hex data is a transport error naming the contract an
 
 test('a quantity the wallet answers unreadably is a transport error naming what did not arrive', async () => {
 	const chainId = answering({ eth_chainId: 'mainnet' })
-	await assert.rejects(client(chainId.provider).readBalance(USDC), { name: 'RpcTransportError', message: CHAIN_UNREADABLE_TEXT })
+	await assert.rejects(client(chainId.provider).readBalance(USDC), { name: 'RpcTransportError', message: UNREADABLE_CHAIN_TEXT })
 
 	const balance = answering({ eth_chainId: '0x1', eth_getBalance: 'lots' })
 	await assert.rejects(client(balance.provider).readBalance(USDC), { name: 'RpcTransportError', message: BALANCE_UNREADABLE_TEXT })
@@ -185,7 +186,7 @@ test('a revert reported without return data still arrives as a revert', async ()
 	})
 })
 
-// Both paths that can raise a transport failure are checked here, because a rule one of them keeps is not the rule: a wallet error that is not a revert, and an answer whose shape the app cannot read.
+// Both paths that can raise a transport failure are checked here.
 test('a transport failure reaches the panel in the app\'s own words, never the provider\'s', async () => {
 	const rejected = fakeProvider(async (call) => {
 		if (call.method === 'eth_chainId') return '0x1'

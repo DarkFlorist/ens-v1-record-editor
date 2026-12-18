@@ -74,7 +74,7 @@ async function openRecords(page: Page, records: RecordsFixture): Promise<Locator
 	return openTab(page, 'Records')
 }
 
-// Every curated coin is a row from the first paint, and the Ethereum row is the one every name has a box for: a coin the read answered nothing for keeps its row holding nothing rather than arriving with the answer.
+// Every curated coin is a row from the first paint, and the Ethereum row is the one every name has a box for.
 test('every curated coin row is listed, and a coin the read answered nothing for holds nothing', async ({ page }) => {
 	const panel = await openRecords(page, fixture({ coinAnswers: { '501': SOL_BYTES } }))
 
@@ -146,7 +146,7 @@ test('a Bitcoin address typed into the editor reads back as that same address te
 	expect(await readSentTransactions(page)).toEqual([])
 })
 
-// The row was listed because the name holds a Bitcoin address, and emptying it is the clear: the row stays under the cursor and the empty bytes are what reaches the resolver.
+// The row was listed because the name holds a Bitcoin address.
 test('emptying a coin row the name holds a value for writes the clear', async ({ page }) => {
 	const panel = await openRecords(page, fixture({ coinAnswers: { '0': BITCOIN_BYTES } }))
 
@@ -197,7 +197,7 @@ test('an ipfs URI is normalised to the bytes a resolver stores', async ({ page }
 	expect(field(write, 'data')).toBe(encodeSetContenthash(VITALIK_NODE, IPFS_BYTES))
 })
 
-// The box holds the CID the stored bytes name, so a reader recognises the value without decoding it, and the hint below it would be that same text twice.
+// The box holds the CID the stored bytes name, so a reader recognises the value without decoding it.
 test('a stored content hash is shown as its CID in the box and not repeated beneath it', async ({ page }) => {
 	const panel = await openRecords(page, fixture({ contenthash: IPFS_BYTES }))
 
@@ -215,7 +215,7 @@ test('the same content hash typed as a CIDv0 is not a change', async ({ page }) 
 	expect(await readSentTransactions(page)).toEqual([])
 })
 
-// A different CID names different content, so the row registers the typed value as a change and the save writes the bytes that CID names rather than the ones the box showed.
+// A different CID names different content, so the save writes the bytes that CID names.
 test('a different CID in the content hash row is a change and is written as its own bytes', async ({ page }) => {
 	const panel = await openRecords(page, fixture({ contenthash: IPFS_BYTES }))
 

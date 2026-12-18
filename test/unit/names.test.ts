@@ -6,8 +6,7 @@ import { ZERO_BYTES32 } from '../../src/ens/addresses.js'
 import { labelByteLength, labelhash, namehash, normalizeName, parseName, reverseNodeFor, tokenIdFor } from '../../src/ens/names.js'
 import type { Namehash, ParsedName } from '../../src/ens/names.js'
 
-// The `eth` and `gwei` nodes below are the values docs/RESEARCH.md records as read on-chain, so a match here means the local EIP-137 implementation agrees with mainnet.
-// The remaining namehashes are re-derived from the construction and cross-checked against the composition of their parts.
+// The `eth` and `gwei` nodes below are the values read on-chain.
 
 function composedNamehash(parent: string, label: string): Namehash {
 	return keccak256Hex(concatBytes(hexToBytes(namehash(parent)), hexToBytes(labelhash(label))))
@@ -31,7 +30,7 @@ test('namehash("gwei") matches the node read on-chain', () => {
 	assert.equal(namehash('gwei'), '0xcca9c7f2dbe2808af0de2982fc84314bfa68a82a6a60ad5cd757f91a233d7d7f')
 })
 
-test('namehash("addr.reverse") is the reverse TLD node docs/RESEARCH.md records', () => {
+test('namehash("addr.reverse") is the reverse TLD node', () => {
 	assert.equal(namehash('addr.reverse'), '0x91d1777781884d03a6757a803996e38de2a42967fb37eeaca72729271025a9e2')
 })
 
@@ -53,7 +52,7 @@ test('ens.eth composes the eth node with labelhash("ens")', () => {
 	assert.equal(namehash('ens.eth'), composedNamehash('eth', 'ens'))
 })
 
-// An account's reverse node is one label below the reverse TLD, and its label is the lowercase hex address without `0x`, so one account has one reverse node whatever casing its address arrives in.
+// An account's reverse node is one label below the reverse TLD.
 test('an address reverse node is one label below addr.reverse, in lowercase hex', () => {
 	const address = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8'
 	assert.equal(reverseNodeFor(address), composedNamehash('addr.reverse', '70997970c51812dc3a010c7d01b50e0d17dc79c8'))
@@ -141,7 +140,7 @@ test('tokenIdFor rejects a subname', () => {
 	assert.equal(result.error.message, 'sub.foo.eth is a subname, and this app works on a second-level name such as alice.gwei or alice.eth.')
 })
 
-// A name outside the two systems, and a subname, state the fact and name no surface: each panel refuses a foreign TLD in its own sentence, and a `.gwei` subname reaches this refusal from the Reverse panel.
+// A name outside the two systems, and a subname, state the fact and name no surface.
 test('tokenIdFor rejects an unsupported TLD', () => {
 	const result = tokenIdFor(parsed('foo.com'))
 	assert.equal(result.ok, false)
@@ -161,7 +160,7 @@ test('labelByteLength counts UTF-8 bytes, which is what .gwei prices a label by'
 	assert.equal(labelByteLength('😀'), 4)
 })
 
-// Hostile labels: ENSIP-15 decides which of them name a name at all, and whatever it accepts is hashed in the form it returned, never the text that arrived.
+// Hostile labels: ENSIP-15 decides which of them name a name at all.
 const ZERO_WIDTH_SPACE = '\u200B'
 const RIGHT_TO_LEFT_OVERRIDE = '\u202E'
 

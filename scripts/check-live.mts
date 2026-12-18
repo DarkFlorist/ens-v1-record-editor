@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// A developer script, not the app: the endpoint flag is the exemption `docs/STYLE.md` section 12 states, and `docs/RESEARCH.md` section 9 records the endpoints; every read goes through the app's own modules, so a renamed read answer fails to compile instead of printing a plausible placeholder.
+// A developer script, not the app: it takes the RPC endpoint from `--rpc` rather than hardcoding one, and every read goes through the app's own modules, so a renamed read answer fails to compile instead of printing a plausible placeholder.
 // `--rpc` has no default, so the script reaches no host the caller did not name on the command line.
 // It sends no transaction and never touches a wallet: `--from` only adds the reads made for that account, its USDC balance, a record-write dry run, and the reverse checks for both systems.
 // Nothing here signs or broadcasts: every added check is an `eth_call` at the round's own block, including the `setName` dry run.
@@ -16,7 +16,7 @@ import type { RecordField } from '../src/ens/records.js'
 import { ethRecordStore, gweiRecordStore, recordStoreAddress } from '../src/ens/record-store.js'
 import type { RecordStore } from '../src/ens/record-store.js'
 import { namehash, normalizeName, parseName, reverseNodeFor, TLD_ETH } from '../src/ens/names.js'
-import { decodeResult, encodeCall, encodeCallWithoutArguments, gweiReverse, reverseRegistrar, reverseResolver } from '../src/eth/abi.js'
+import { decodeResult, encodeCall, encodeCallWithoutArguments, nameNft, reverseRegistrar, reverseResolver } from '../src/eth/abi.js'
 import { bytesToHex, hexToBytes } from '../src/eth/hex.js'
 import { toAppError } from '../src/errors.js'
 import type { AppError } from '../src/errors.js'
@@ -256,7 +256,7 @@ if (tld === TLD_ETH) {
 	if (from !== null) permission = report(await readWritePermission(store, from, recordFields, round.client))
 
 	section(`.gwei name ${inputName.name}`)
-	await printCall(`getFullName(${status.tokenId.toString()})`, round.client, { to: GWEI_NAME_NFT, data: encodeCall(gweiReverse.getFullName, status.tokenId), blockNumber: round.block.blockNumber }, GWEI_NAME_NFT, (answer) => decodeResult(gweiReverse.getFullName, answer), (value) => value.length === 0 ? '(empty)' : JSON.stringify(value))
+	await printCall(`getFullName(${status.tokenId.toString()})`, round.client, { to: GWEI_NAME_NFT, data: encodeCall(nameNft.getFullName, status.tokenId), blockNumber: round.block.blockNumber }, GWEI_NAME_NFT, (answer) => decodeResult(nameNft.getFullName, answer), (value) => value.length === 0 ? '(empty)' : JSON.stringify(value))
 }
 
 if (from !== null) {
@@ -289,7 +289,7 @@ if (from !== null) {
 	if (ethPrimary !== null) console.log(`  primary name ${describePrimaryName(ethPrimary)}`)
 
 	section(`.gwei reverse for ${from}`)
-	const gweiReverseName = await printCall('reverseResolve(address)', round.client, { to: GWEI_NAME_NFT, data: encodeCall(gweiReverse.reverseResolve, from), blockNumber: round.block.blockNumber }, GWEI_NAME_NFT, (answer) => decodeResult(gweiReverse.reverseResolve, answer), (value) => value.length === 0 ? '(empty)' : JSON.stringify(value))
+	const gweiReverseName = await printCall('reverseResolve(address)', round.client, { to: GWEI_NAME_NFT, data: encodeCall(nameNft.reverseResolve, from), blockNumber: round.block.blockNumber }, GWEI_NAME_NFT, (answer) => decodeResult(nameNft.reverseResolve, answer), (value) => value.length === 0 ? '(empty)' : JSON.stringify(value))
 	if (gweiReverseName === null || gweiReverseName.length === 0) {
 		console.log('  getFullName (no .gwei reverse name to look up)')
 	} else {
@@ -298,7 +298,7 @@ if (from !== null) {
 			console.log('  getFullName (the reverse answer is not a name this app can normalize)')
 		} else {
 			const tokenId = BigInt(namehash(normalized.value))
-			await printCall(`getFullName(${tokenId.toString()})`, round.client, { to: GWEI_NAME_NFT, data: encodeCall(gweiReverse.getFullName, tokenId), blockNumber: round.block.blockNumber }, GWEI_NAME_NFT, (answer) => decodeResult(gweiReverse.getFullName, answer), (value) => value.length === 0 ? '(empty)' : JSON.stringify(value))
+			await printCall(`getFullName(${tokenId.toString()})`, round.client, { to: GWEI_NAME_NFT, data: encodeCall(nameNft.getFullName, tokenId), blockNumber: round.block.blockNumber }, GWEI_NAME_NFT, (answer) => decodeResult(nameNft.getFullName, answer), (value) => value.length === 0 ? '(empty)' : JSON.stringify(value))
 		}
 	}
 	const gweiPrimary = report(await readGweiPrimaryName(from, round.client))

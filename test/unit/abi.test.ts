@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { baseRegistrar, decodeResult, decodeRevertReason, encodeCall, encodeCallWithoutArguments, ensV2Registry, ethRenewerV1, gweiAddrCoinRead, gweiAddrCoinWrite, gweiNameNft, gweiRecordRead, gweiRecordWrite, gweiReverse, multicall3, nameWrapper, registry, resolverAddrCoin, resolverRecordRead, resolverSetAddr, resolverSetAddrCoin, resolverWrite, reverseRegistrar, reverseResolver, usdc } from '../../src/eth/abi.js'
+import { baseRegistrar, decodeResult, decodeRevertReason, encodeCall, encodeCallWithoutArguments, ensV2Registry, ethRenewerV1, nameNft, multicall3, nameWrapper, registry, resolverAddrCoin, publicResolver, resolverSetAddr, resolverSetAddrCoin, reverseRegistrar, reverseResolver, usdc } from '../../src/eth/abi.js'
 import { bytesToHex, hexToBytes, keccak256Hex } from '../../src/eth/hex.js'
 import type { Address, Hex } from '../../src/ens/addresses.js'
 import { BASE_REGISTRAR, ETH_RENEWER_V1, GWEI_NAME_NFT, USDC, ZERO_BYTES32 } from '../../src/ens/addresses.js'
@@ -8,9 +8,7 @@ import { labelhash, namehash } from '../../src/ens/names.js'
 import { toAppError } from '../../src/errors.js'
 import { RpcRevertError } from '../../src/chain/chain-client.js'
 
-// Every selector below is the literal a recorded source states — `docs/RESEARCH.md`, or the contract research the ABI was transcribed from.
-// `setAddrForCoin(uint256,uint256,bytes)` is the one no live call has exercised, so `docs/RESEARCH.md` records its literal as signature-derived (open question 7); pinning that literal here ties the ABI to the docs and to the harness literal in `test/browser/harness.ts`.
-// A wrong signature would still encode something, so each case proves keccak256(signature)[0:4] equals that selector and that the encoded calldata actually starts with it.
+// `setAddrForCoin(uint256,uint256,bytes)` is the one no live call has exercised.
 
 const WALLET = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'
 // A fixture resolver address: a name answers at the resolver `Registry.resolver(node)` reports, so no module carries one.
@@ -25,7 +23,7 @@ const GWEI_ID = 12345678901234567890n
 const SOLANA_BYTES = new Uint8Array(32).fill(7)
 const IPFS_BYTES = new Uint8Array([0xe3, 0x01, 0x01, 0x70, 0x12, 0x20])
 
-// The selector helper lives here rather than beside `encodeCall` because nothing in the app computes one: the ABI does that internally, and only a test needs the value on its own to compare against the selector docs/RESEARCH.md records.
+// The selector helper lives here rather than beside `encodeCall` because nothing in the app computes one.
 function selectorOfSignature(signature: string): Hex {
 	return `0x${keccak256Hex(signature).slice(2, 10)}`
 }
@@ -38,7 +36,7 @@ type CallCase = {
 }
 
 const CALL_CASES: readonly CallCase[] = [
-	// ENSv2's registry status read: the selector was measured live on 2026-11-27 against the deployed registry, so this case pins a value a call reached rather than a hash derived from the signature alone (docs/RESEARCH.md, section 17).
+	// ENSv2's registry status read: the selector was measured live on 2026-11-27 against the deployed registry.
 	{
 		what: 'ENSV2Registry.getStatus',
 		signature: 'getStatus(uint256)',
@@ -121,7 +119,7 @@ const CALL_CASES: readonly CallCase[] = [
 		what: 'PublicResolver.addr(node)',
 		signature: 'addr(bytes32)',
 		selector: '0x3b3b57de',
-		calldata: encodeCall(resolverRecordRead.addr, NODE_BYTES),
+		calldata: encodeCall(publicResolver.addr, NODE_BYTES),
 	},
 	{
 		what: 'PublicResolver.addr(node,coin)',
@@ -145,103 +143,103 @@ const CALL_CASES: readonly CallCase[] = [
 		what: 'PublicResolver.text',
 		signature: 'text(bytes32,string)',
 		selector: '0x59d1d43c',
-		calldata: encodeCall(resolverRecordRead.text, { node: NODE_BYTES, key: 'com.twitter' }),
+		calldata: encodeCall(publicResolver.text, { node: NODE_BYTES, key: 'com.twitter' }),
 	},
 	{
 		what: 'PublicResolver.setText',
 		signature: 'setText(bytes32,string,string)',
 		selector: '0x10f13a8c',
-		calldata: encodeCall(resolverWrite.setText, { node: NODE_BYTES, key: 'com.twitter', value: 'alice' }),
+		calldata: encodeCall(publicResolver.setText, { node: NODE_BYTES, key: 'com.twitter', value: 'alice' }),
 	},
 	{
 		what: 'PublicResolver.contenthash',
 		signature: 'contenthash(bytes32)',
 		selector: '0xbc1c58d1',
-		calldata: encodeCall(resolverRecordRead.contenthash, NODE_BYTES),
+		calldata: encodeCall(publicResolver.contenthash, NODE_BYTES),
 	},
 	{
 		what: 'PublicResolver.setContenthash',
 		signature: 'setContenthash(bytes32,bytes)',
 		selector: '0x304e6ade',
-		calldata: encodeCall(resolverWrite.setContenthash, { node: NODE_BYTES, hash: IPFS_BYTES }),
+		calldata: encodeCall(publicResolver.setContenthash, { node: NODE_BYTES, hash: IPFS_BYTES }),
 	},
 	{
 		what: 'NameNFT.renew',
 		signature: 'renew(uint256)',
 		selector: '0x5baa7509',
-		calldata: encodeCall(gweiNameNft.renew, GWEI_ID),
+		calldata: encodeCall(nameNft.renew, GWEI_ID),
 	},
 	{
 		what: 'NameNFT.expiresAt',
 		signature: 'expiresAt(uint256)',
 		selector: '0x17c95709',
-		calldata: encodeCall(gweiNameNft.expiresAt, GWEI_ID),
+		calldata: encodeCall(nameNft.expiresAt, GWEI_ID),
 	},
 	{
 		what: 'NameNFT.getFee',
 		signature: 'getFee(uint256)',
 		selector: '0xfcee45f4',
-		calldata: encodeCall(gweiNameNft.getFee, GWEI_ID),
+		calldata: encodeCall(nameNft.getFee, GWEI_ID),
 	},
 	{
 		what: 'NameNFT.addr(id,coin)',
 		signature: 'addr(uint256,uint256)',
 		selector: '0x724474cd',
-		calldata: encodeCall(gweiAddrCoinRead.addr, { id: GWEI_ID, coinType: 60n }),
+		calldata: encodeCall(nameNft.addr, { id: GWEI_ID, coinType: 60n }),
 	},
 	{
 		what: 'NameNFT.text(id,key)',
 		signature: 'text(uint256,string)',
 		selector: '0x308e3386',
-		calldata: encodeCall(gweiRecordRead.text, { id: GWEI_ID, key: 'com.twitter' }),
+		calldata: encodeCall(nameNft.text, { id: GWEI_ID, key: 'com.twitter' }),
 	},
 	{
 		what: 'NameNFT.contenthash(id)',
 		signature: 'contenthash(uint256)',
 		selector: '0xcb323d76',
-		calldata: encodeCall(gweiRecordRead.contenthash, GWEI_ID),
+		calldata: encodeCall(nameNft.contenthash, GWEI_ID),
 	},
 	{
 		what: 'NameNFT.setAddr(id,address)',
 		signature: 'setAddr(uint256,address)',
 		selector: '0xeba36dbd',
-		calldata: encodeCall(gweiRecordWrite.setAddr, { id: GWEI_ID, address: WALLET }),
+		calldata: encodeCall(nameNft.setAddr, { id: GWEI_ID, address: WALLET }),
 	},
 	{
 		what: 'NameNFT.setAddrForCoin(id,coin,bytes)',
 		signature: 'setAddrForCoin(uint256,uint256,bytes)',
 		selector: '0xa435a046',
-		calldata: encodeCall(gweiAddrCoinWrite.setAddrForCoin, { id: GWEI_ID, coinType: 501n, addressBytes: SOLANA_BYTES }),
+		calldata: encodeCall(nameNft.setAddrForCoin, { id: GWEI_ID, coinType: 501n, addressBytes: SOLANA_BYTES }),
 	},
 	{
 		what: 'NameNFT.setText(id,key,value)',
 		signature: 'setText(uint256,string,string)',
 		selector: '0x3fb24782',
-		calldata: encodeCall(gweiRecordWrite.setText, { id: GWEI_ID, key: 'com.twitter', value: 'alice' }),
+		calldata: encodeCall(nameNft.setText, { id: GWEI_ID, key: 'com.twitter', value: 'alice' }),
 	},
 	{
 		what: 'NameNFT.setContenthash(id,bytes)',
 		signature: 'setContenthash(uint256,bytes)',
 		selector: '0x88f97a67',
-		calldata: encodeCall(gweiRecordWrite.setContenthash, { id: GWEI_ID, hash: IPFS_BYTES }),
+		calldata: encodeCall(nameNft.setContenthash, { id: GWEI_ID, hash: IPFS_BYTES }),
 	},
 	{
 		what: 'NameNFT.setPrimaryName(id)',
 		signature: 'setPrimaryName(uint256)',
 		selector: '0xa4f69657',
-		calldata: encodeCall(gweiReverse.setPrimaryName, GWEI_ID),
+		calldata: encodeCall(nameNft.setPrimaryName, GWEI_ID),
 	},
 	{
 		what: 'NameNFT.reverseResolve(address)',
 		signature: 'reverseResolve(address)',
 		selector: '0x9af8b7aa',
-		calldata: encodeCall(gweiReverse.reverseResolve, WALLET),
+		calldata: encodeCall(nameNft.reverseResolve, WALLET),
 	},
 	{
 		what: 'NameNFT.getFullName(id)',
 		signature: 'getFullName(uint256)',
 		selector: '0x465411c1',
-		calldata: encodeCall(gweiReverse.getFullName, GWEI_ID),
+		calldata: encodeCall(nameNft.getFullName, GWEI_ID),
 	},
 	{
 		what: 'ReverseRegistrar.setName(name)',
@@ -266,8 +264,8 @@ const CALL_CASES: readonly CallCase[] = [
 		signature: 'aggregate3Value((address,bool,uint256,bytes)[])',
 		selector: '0x174dea71',
 		calldata: encodeCall(multicall3.aggregate3Value, [
-			{ target: GWEI_NAME_NFT, allowFailure: false, value: 500000000000000n, callData: hexToBytes(encodeCall(gweiNameNft.renew, 1n)) },
-			{ target: GWEI_NAME_NFT, allowFailure: false, value: 500000000000000n, callData: hexToBytes(encodeCall(gweiNameNft.renew, 2n)) },
+			{ target: GWEI_NAME_NFT, allowFailure: false, value: 500000000000000n, callData: hexToBytes(encodeCall(nameNft.renew, 1n)) },
+			{ target: GWEI_NAME_NFT, allowFailure: false, value: 500000000000000n, callData: hexToBytes(encodeCall(nameNft.renew, 2n)) },
 		]),
 	},
 ]
@@ -326,7 +324,7 @@ test('isRenewable carries the label as a dynamic string', () => {
 })
 
 test('setText lays the key out before the value', () => {
-	const encoded = encodeCall(resolverWrite.setText, { node: NODE_BYTES, key: 'com.twitter', value: 'alice' })
+	const encoded = encodeCall(publicResolver.setText, { node: NODE_BYTES, key: 'com.twitter', value: 'alice' })
 	assert.equal(encoded, '0x10f13a8cee6c4522aab0003e8d14cd40a6af439055fd2577951148c14b6cea9a53475835000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000000000000000000000000000000000000000000b636f6d2e747769747465720000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005616c696365000000000000000000000000000000000000000000000000000000')
 })
 
@@ -340,60 +338,60 @@ test('the 3-argument setAddr writes address bytes for another coin', () => {
 })
 
 test('setContenthash carries the encoded contenthash as dynamic bytes', () => {
-	assert.equal(encodeCall(resolverWrite.setContenthash, { node: NODE_BYTES, hash: IPFS_BYTES }), `0x304e6ade${NODE.slice(2)}${word(0x40n)}${word(BigInt(IPFS_BYTES.length))}${hexWord(IPFS_BYTES)}`)
+	assert.equal(encodeCall(publicResolver.setContenthash, { node: NODE_BYTES, hash: IPFS_BYTES }), `0x304e6ade${NODE.slice(2)}${word(0x40n)}${word(BigInt(IPFS_BYTES.length))}${hexWord(IPFS_BYTES)}`)
 })
 
 test('aggregate3Value carries one call per renewal, each with its own value', () => {
 	const encoded = encodeCall(multicall3.aggregate3Value, [
-		{ target: GWEI_NAME_NFT, allowFailure: false, value: 500000000000000n, callData: hexToBytes(encodeCall(gweiNameNft.renew, 1n)) },
-		{ target: GWEI_NAME_NFT, allowFailure: false, value: 500000000000000n, callData: hexToBytes(encodeCall(gweiNameNft.renew, 2n)) },
+		{ target: GWEI_NAME_NFT, allowFailure: false, value: 500000000000000n, callData: hexToBytes(encodeCall(nameNft.renew, 1n)) },
+		{ target: GWEI_NAME_NFT, allowFailure: false, value: 500000000000000n, callData: hexToBytes(encodeCall(nameNft.renew, 2n)) },
 	])
 	assert.equal(encoded, '0x174dea7100000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000001200000000000000000000000009d51d507bc7264d4fe8ad1cf7fe191933a0a81d600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001c6bf52634000000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000245baa75090000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000009d51d507bc7264d4fe8ad1cf7fe191933a0a81d600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001c6bf52634000000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000245baa7509000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000')
 })
 
 test('the gwei renew carries only the token id', () => {
-	assert.equal(encodeCall(gweiNameNft.renew, GWEI_ID), `0x5baa7509${word(GWEI_ID)}`)
+	assert.equal(encodeCall(nameNft.renew, GWEI_ID), `0x5baa7509${word(GWEI_ID)}`)
 })
 
 test('the gwei setAddr carries the token id then the ETH address', () => {
-	assert.equal(encodeCall(gweiRecordWrite.setAddr, { id: GWEI_ID, address: WALLET }), `0xeba36dbd${word(GWEI_ID)}${addressWord(WALLET)}`)
+	assert.equal(encodeCall(nameNft.setAddr, { id: GWEI_ID, address: WALLET }), `0xeba36dbd${word(GWEI_ID)}${addressWord(WALLET)}`)
 })
 
 test('the gwei setText carries the token id before the key and the value', () => {
 	const expected = `0x3fb24782${word(GWEI_ID)}${word(0x60n)}${word(0xa0n)}${stringTail('com.twitter')}${stringTail('alice')}`
-	assert.equal(encodeCall(gweiRecordWrite.setText, { id: GWEI_ID, key: 'com.twitter', value: 'alice' }), expected)
+	assert.equal(encodeCall(nameNft.setText, { id: GWEI_ID, key: 'com.twitter', value: 'alice' }), expected)
 })
 
 test('the gwei setContenthash carries the token id and the contenthash as dynamic bytes', () => {
 	const expected = `0x88f97a67${word(GWEI_ID)}${word(0x40n)}${word(BigInt(IPFS_BYTES.length))}${hexWord(IPFS_BYTES)}`
-	assert.equal(encodeCall(gweiRecordWrite.setContenthash, { id: GWEI_ID, hash: IPFS_BYTES }), expected)
+	assert.equal(encodeCall(nameNft.setContenthash, { id: GWEI_ID, hash: IPFS_BYTES }), expected)
 })
 
 test('the gwei text read carries the token id before the key', () => {
 	const expected = `0x308e3386${word(GWEI_ID)}${word(0x40n)}${stringTail('com.twitter')}`
-	assert.equal(encodeCall(gweiRecordRead.text, { id: GWEI_ID, key: 'com.twitter' }), expected)
+	assert.equal(encodeCall(nameNft.text, { id: GWEI_ID, key: 'com.twitter' }), expected)
 })
 
 // No recorded source states this selector, so the expectation is the signature's own hash rather than a literal transcribed from one.
 test('the gwei multicoin read carries the token id and the coin type', () => {
 	const expected = `${selectorOfSignature('addr(uint256,uint256)')}${word(GWEI_ID)}${word(60n)}`
-	assert.equal(encodeCall(gweiAddrCoinRead.addr, { id: GWEI_ID, coinType: 60n }), expected)
+	assert.equal(encodeCall(nameNft.addr, { id: GWEI_ID, coinType: 60n }), expected)
 })
 
 // No recorded source states this selector either, so the expectation is the signature's own hash.
 test('the gwei contenthash read carries only the token id', () => {
-	assert.equal(encodeCall(gweiRecordRead.contenthash, GWEI_ID), `${selectorOfSignature('contenthash(uint256)')}${word(GWEI_ID)}`)
+	assert.equal(encodeCall(nameNft.contenthash, GWEI_ID), `${selectorOfSignature('contenthash(uint256)')}${word(GWEI_ID)}`)
 })
 
-// `docs/RESEARCH.md` records this selector as signature-derived rather than measured live, so the calldata expectation is the signature's own hash, beside the literal the case pins.
+// This selector is derived from the signature rather than measured live.
 test('the gwei setAddrForCoin carries the token id, the coin type, and the address bytes', () => {
 	const expected = `${selectorOfSignature('setAddrForCoin(uint256,uint256,bytes)')}${word(GWEI_ID)}${word(501n)}${word(0x60n)}${word(32n)}${hexWord(SOLANA_BYTES)}`
-	assert.equal(encodeCall(gweiAddrCoinWrite.setAddrForCoin, { id: GWEI_ID, coinType: 501n, addressBytes: SOLANA_BYTES }), expected)
+	assert.equal(encodeCall(nameNft.setAddrForCoin, { id: GWEI_ID, coinType: 501n, addressBytes: SOLANA_BYTES }), expected)
 })
 
 test('setPrimaryName carries only the token id, so a zero id clears the primary name', () => {
-	assert.equal(encodeCall(gweiReverse.setPrimaryName, GWEI_ID), `0xa4f69657${word(GWEI_ID)}`)
-	assert.equal(encodeCall(gweiReverse.setPrimaryName, 0n), `0xa4f69657${word(0n)}`)
+	assert.equal(encodeCall(nameNft.setPrimaryName, GWEI_ID), `0xa4f69657${word(GWEI_ID)}`)
+	assert.equal(encodeCall(nameNft.setPrimaryName, 0n), `0xa4f69657${word(0n)}`)
 })
 
 test('the reverse registrar sets a name in one dynamic string argument', () => {
@@ -444,7 +442,7 @@ test('owner and resolver decode to lowercase addresses', () => {
 })
 
 test('addr(node) decodes the ETH address', () => {
-	assert.equal(decodeResult(resolverRecordRead.addr, `0x${addressWord(WALLET)}`), WALLET)
+	assert.equal(decodeResult(publicResolver.addr, `0x${addressWord(WALLET)}`), WALLET)
 })
 
 test('addr(node,coin) decodes the coin address bytes', () => {
@@ -453,29 +451,29 @@ test('addr(node,coin) decodes the coin address bytes', () => {
 })
 
 test('text decodes a string record', () => {
-	assert.equal(decodeResult(resolverRecordRead.text, dynamicString('alice')), 'alice')
+	assert.equal(decodeResult(publicResolver.text, dynamicString('alice')), 'alice')
 })
 
 test('contenthash decodes the raw bytes', () => {
-	assert.equal(bytesToHex(decodeResult(resolverRecordRead.contenthash, dynamicBytes(IPFS_BYTES))), bytesToHex(IPFS_BYTES))
+	assert.equal(bytesToHex(decodeResult(publicResolver.contenthash, dynamicBytes(IPFS_BYTES))), bytesToHex(IPFS_BYTES))
 })
 
 test('the gwei reads decode their uint256 answers', () => {
-	assert.equal(decodeResult(gweiNameNft.expiresAt, `0x${word(1814049935n)}`), 1814049935n)
-	assert.equal(decodeResult(gweiNameNft.getFee, `0x${word(500000000000000n)}`), 500000000000000n)
+	assert.equal(decodeResult(nameNft.expiresAt, `0x${word(1814049935n)}`), 1814049935n)
+	assert.equal(decodeResult(nameNft.getFee, `0x${word(500000000000000n)}`), 500000000000000n)
 })
 
 test('the gwei record reads decode the answer each declares', () => {
-	assert.equal(bytesToHex(decodeResult(gweiAddrCoinRead.addr, dynamicBytes(SOLANA_BYTES))), bytesToHex(SOLANA_BYTES))
-	assert.equal(decodeResult(gweiRecordRead.text, dynamicString('alice')), 'alice')
-	assert.equal(bytesToHex(decodeResult(gweiRecordRead.contenthash, dynamicBytes(IPFS_BYTES))), bytesToHex(IPFS_BYTES))
+	assert.equal(bytesToHex(decodeResult(nameNft.addr, dynamicBytes(SOLANA_BYTES))), bytesToHex(SOLANA_BYTES))
+	assert.equal(decodeResult(nameNft.text, dynamicString('alice')), 'alice')
+	assert.equal(bytesToHex(decodeResult(nameNft.contenthash, dynamicBytes(IPFS_BYTES))), bytesToHex(IPFS_BYTES))
 })
 
-// `reverseResolve` answers an empty string for a name that is unset, inactive, or not forward-matching, so the empty answer is a decode this app relies on.
+// `reverseResolve` answers an empty string for a name that is unset, inactive, or not forward-matching.
 test('the gwei reverse reads decode a name, empty included', () => {
-	assert.equal(decodeResult(gweiReverse.reverseResolve, dynamicString('alice.gwei')), 'alice.gwei')
-	assert.equal(decodeResult(gweiReverse.getFullName, dynamicString('alice.gwei')), 'alice.gwei')
-	assert.equal(decodeResult(gweiReverse.reverseResolve, dynamicString('')), '')
+	assert.equal(decodeResult(nameNft.reverseResolve, dynamicString('alice.gwei')), 'alice.gwei')
+	assert.equal(decodeResult(nameNft.getFullName, dynamicString('alice.gwei')), 'alice.gwei')
+	assert.equal(decodeResult(nameNft.reverseResolve, dynamicString('')), '')
 })
 
 test('the reverse resolver name read decodes the name it holds', () => {
@@ -498,7 +496,7 @@ test('a revert decoding is null when the data carries no reason', () => {
 	assert.equal(decodeRevertReason('0xdeadbeef'), null)
 })
 
-// A revert payload cannot say which contract's custom errors it could carry, so the decoder takes the call target: `ETHRenewerV1` declares `PaymentTokenNotSupported(address)` and every other target in this app declares nothing this decoder can name (docs/RESEARCH.md, section 2).
+// A revert payload cannot say which contract's custom errors it could carry.
 const UNSUPPORTED_TOKEN_REVERT: Hex = `0x02e2ae9e${addressWord('0x1111111111111111111111111111111111111111')}`
 
 test('a custom error decodes when the call target declares it', () => {
@@ -516,8 +514,7 @@ test('a revert reaches the app error channel as the decoded custom error the ste
 	assert.deepEqual(toAppError(new RpcRevertError(UNSUPPORTED_TOKEN_REVERT)), { kind: 'reverted', reason: null })
 })
 
-// A node answers a reverting call with whatever bytes it likes, and the ABI decoder reports a payload it cannot read by throwing.
-// Every caller of `toAppError` is a `catch` block with nowhere left to report a second failure, so a payload of a few bytes or a malformed `Error(string)` has to arrive as a revert like any other.
+// Every caller of `toAppError` is a `catch` block with nowhere left to report a second failure.
 const ONE_BYTE_REVERT: Hex = '0x01'
 const THREE_BYTE_REVERT: Hex = '0xabcdef'
 // `Error(string)` with a valid offset, a declared length of two, and no bytes behind it.

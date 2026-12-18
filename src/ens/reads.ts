@@ -1,7 +1,7 @@
 import type { Address, Hex } from './addresses.js'
 import { BASE_REGISTRAR, ENS_V2_ETH_REGISTRY, ETH_RENEWER_V1, GWEI_GRACE_PERIOD_SECONDS, GWEI_NAME_NFT, MAX_TIMESTAMP_SECONDS, NAME_WRAPPER, REGISTRY, SECONDS_PER_DAY, USDC, ZERO_ADDRESS } from './addresses.js'
 import { isAddress, sameAddress } from './addresses.js'
-import { baseRegistrar, decodeResult, encodeCall, encodeCallWithoutArguments, ensV2Registry, ethRenewerV1, gweiNameNft, gweiReverse, nameWrapper, registry, resolverAddrCoin, resolverRecordRead, reverseResolver, usdc } from '../eth/abi.js'
+import { baseRegistrar, decodeResult, encodeCall, encodeCallWithoutArguments, ensV2Registry, ethRenewerV1, nameNft, nameWrapper, publicResolver, registry, resolverAddrCoin, reverseResolver, usdc } from '../eth/abi.js'
 import { bytesToHex, hexToBytes } from '../eth/hex.js'
 import type { Namehash, ParsedName } from './names.js'
 import { labelByteLength, namehash, normalizeName, parseName, reverseNodeFor, TLD_ETH, TLD_GWEI, tokenIdFor } from './names.js'
@@ -26,7 +26,7 @@ export type NameState =
 export type InactiveNameState = Exclude<NameState, { readonly status: 'active' }>
 
 // The one holder the UI names: `owner` is the account every panel names, so it is the registry's answer for an unwrapped name and the wrapper's own answer for a wrapped one — the wrapper's address is no account to name, and a wrapper that reports no holder leaves the holder undetermined rather than standing its own address in for one.
-// The registry's answer and the wrapper's holder that deriving it takes are read inside this module and are not published, so no caller can choose between them, and `isWrapped` is what tells a panel that a missing holder came from the wrapper rather than from a name nobody holds (docs/RESEARCH.md, sections 4.3 and 5).
+// The registry's answer and the wrapper's holder that deriving it takes are read inside this module and are not published, so no caller can choose between them, and `isWrapped` is what tells a panel that a missing holder came from the wrapper rather than from a name nobody holds.
 export type NodeOwnership = {
 	readonly owner: Address | null
 	readonly isWrapped: boolean
@@ -86,7 +86,7 @@ type RecordsSnapshot = {
 
 // The answer a write-permission read gave, carried with the store it is about: the store travels because it is the record store that answered, and every later read and write of those records goes through it.
 // The union is per system, because each system can reach only its own states: a `.eth` name the registry points at no resolver has no record store at all, and the `.eth` resolver refuses an account with a dry run (`not-writable`), while `NameNFT` answers on the token alone and refuses with `not-owner` or `expired`, never with a missing resolver and never with a resolver's dry run.
-// A refusal that has an account to name carries it as an `Address` and never as a sentence, because formatting an address belongs to `ui/address.ts` (docs/STYLE.md, section 6.7).
+// A refusal that has an account to name carries it as an `Address` and never as a sentence, because formatting an address belongs to `ui/address.ts`.
 // The `.eth` refusal names none: the caller's own `readNodeOwnership` answered the effective holder in the same round, and that loaded read is the one channel the panel reads it from, so a second copy here would be one fact with two possible answers.
 export type EthWritePermission =
 	| { readonly permission: 'writable'; readonly store: EthRecordStore }
@@ -170,7 +170,7 @@ export async function readEthStatus(name: string, durationSeconds: bigint, clien
 	const arithmeticRemainingSeconds = arithmeticRemainingGraceSeconds(read.value.state, read.value.clock.timestampSeconds)
 	const graceGapSeconds = arithmeticRemainingSeconds - read.value.remainingGracePeriodSeconds
 	const graceGap = graceGapSeconds < 0n ? -graceGapSeconds : graceGapSeconds
-	// The comparison is relaxed to `in-grace` rather than guarded against a zero answer: the arithmetic answers zero outside the window, so a non-zero remaining-grace answer the contract returns there is ignored on purpose, because the expiry has already decided the state and only a name inside the window is refused when the two figures disagree (docs/RESEARCH.md, sections 2 and 2.3).
+	// The comparison is relaxed to `in-grace` rather than guarded against a zero answer: the arithmetic answers zero outside the window, so a non-zero remaining-grace answer the contract returns there is ignored on purpose, because the expiry has already decided the state and only a name inside the window is refused when the two figures disagree.
 	if (read.value.state.status === 'in-grace' && graceGap > GRACE_AGREEMENT_SECONDS) {
 		return {
 			ok: false,
@@ -199,9 +199,9 @@ export async function readGweiStatus(name: string, client: ChainClient): Promise
 		const clock = await client.readLatestBlock()
 		const readAt = (data: Hex): Promise<Hex> => client.readCall({ to: GWEI_NAME_NFT, data, blockNumber: clock.blockNumber })
 		const facts = await gweiFactsAt(target.value.tokenId, clock, readAt)
-		// `getFee` is keyed by the label's byte length, not by the token id: a live read of `getFee(tokenId)` answers the cheapest tier for every name (docs/RESEARCH.md, section 6).
-		// `getFee` is `pure` and computed from that byte length in code, with no owner and no fee setter on the contract (docs/RESEARCH.md, section 13), so this answer is the price every read of the same name returns and the renewal is priced from it alone.
-		const feeWei = decodeResult(gweiNameNft.getFee, await readAt(encodeCall(gweiNameNft.getFee, BigInt(target.value.labelByteLength))))
+		// `getFee` is keyed by the label's byte length, not by the token id: a live read of `getFee(tokenId)` answers the cheapest tier for every name.
+		// `getFee` is `pure` and computed from that byte length in code, with no owner and no fee setter on the contract, so this answer is the price every read of the same name returns and the renewal is priced from it alone.
+		const feeWei = decodeResult(nameNft.getFee, await readAt(encodeCall(nameNft.getFee, BigInt(target.value.labelByteLength))))
 		return { clock, facts, feeWei }
 	})
 	if (!read.ok) return read
@@ -242,13 +242,13 @@ type GweiTokenState = {
 }
 
 async function gweiStateAt(tokenId: bigint, clock: BlockHeader, readAt: (data: Hex) => Promise<Hex>): Promise<GweiTokenState> {
-	const expiry = readExpiry(decodeResult(gweiNameNft.expiresAt, await readAt(encodeCall(gweiNameNft.expiresAt, tokenId))), 'The expiry of this .gwei name')
+	const expiry = readExpiry(decodeResult(nameNft.expiresAt, await readAt(encodeCall(nameNft.expiresAt, tokenId))), 'The expiry of this .gwei name')
 	return { expiry, state: nameStateFor(expiry, clock.timestampSeconds, GWEI_GRACE_PERIOD_SECONDS) }
 }
 
 // `ownerOf` reverts for an id that was never minted, so it is read only for a registered name: the callers below ask it after an expiry that is not zero, or for a name whose state is active.
 async function gweiOwnerAt(tokenId: bigint, readAt: (data: Hex) => Promise<Hex>): Promise<Address | null> {
-	return setAddress(decodeResult(gweiNameNft.ownerOf, await readAt(encodeCall(gweiNameNft.ownerOf, tokenId))), 'The owner of this .gwei name')
+	return setAddress(decodeResult(nameNft.ownerOf, await readAt(encodeCall(nameNft.ownerOf, tokenId))), 'The owner of this .gwei name')
 }
 
 // The renewal price is not one of these facts, because a renewal is not what they are for: a `.gwei` name's state, its holder and its ETH address record are what setting a primary name asks about, and the fee the renewal contract charges cannot refuse that read.
@@ -259,7 +259,7 @@ async function gweiFactsAt(tokenId: bigint, clock: BlockHeader, readAt: (data: H
 	return { expiry: token.expiry, state: token.state, owner }
 }
 
-// The migration state ENSv2's `.eth` registry reports for a label: `available` and `reserved` are names that registry does not hold, because a reserved one is a premigrated name that is still an ENSv1 name here, and `registered` is a name that belongs to ENSv2 (docs/RESEARCH.md, section 17).
+// The migration state ENSv2's `.eth` registry reports for a label: `available` and `reserved` are names that registry does not hold, because a reserved one is a premigrated name that is still an ENSv1 name here, and `registered` is a name that belongs to ENSv2.
 // `unknown` is every answer this app will not act on, and it is the whole of the fail-open policy: a revert, a transport fault, a wallet on another chain, an answer that is not the output its signature declares, a status other than the three, and a name that is not a second-level `.eth` name all land there, so no `.eth` name that works today can be broken by this contract.
 export type EnsV2Migration =
 	| { readonly status: 'available' }
@@ -286,19 +286,19 @@ export async function readEnsV2Migration(name: string, client: ChainClient): Pro
 		if (answer === 2n) return { status: 'registered' }
 		return { status: 'unknown', error: { kind: 'transport', message: `The ENSv2 registry answered ${answer.toString()} for ${parsed.value.name}, which is not a status this app reads.` } }
 	} catch (cause) {
-		// A failure here is not a read this app reports: the check is advisory, and the behaviour it falls back to is the one every `.eth` name had before ENSv2 was read at all, so nothing is swallowed on the way to a wrong answer.
+		// A failure here is not a read this app reports: the check is advisory, and only a `registered` answer refuses a name, so a name whose check fails goes on to its ENSv1 reads, and nothing is swallowed on the way to a wrong answer.
 		return { status: 'unknown', error: toAppError(cause, ENS_V2_ETH_REGISTRY) }
 	}
 }
 
-// The refusal a migrated `.eth` name earns, and the one place it is worded: the renewal form, the record editor and the Reverse panel all ask this, so the three answers are one sentence, and a name this app cannot classify returns no refusal at all.
+// The refusal a migrated `.eth` name earns, and the one place it is worded: the renewal form, the record editor and the Reverse panel all ask this, so the three answers carry one wording, and a name this app cannot classify returns no refusal at all.
 export async function ensV2MigrationRefusal(name: string, client: ChainClient): Promise<AppError | null> {
 	const migration = await readEnsV2Migration(name, client)
 	if (migration.status !== 'registered') return null
 	return { kind: 'input', field: 'name', message: ensV2MigrationRefusalText(name) }
 }
 
-// The sentence on its own, for the one caller that refuses from an answer it already holds rather than from a read of its own: the Reverse panel's decision refuses the target its read was told is migrated, so the disabled control and the aborted write state one fact in one wording.
+// The message on its own, for the one caller that refuses from an answer it already holds rather than from a read of its own: the Reverse panel's decision refuses the target its read was told is migrated, so the disabled control and the aborted write state one fact in one wording.
 export function ensV2MigrationRefusalText(name: string): string {
 	return `You cannot renew or change ${name}: it has moved to ENSv2 and is managed there. This app only reads and writes ENSv1 and .gwei names.`
 }
@@ -321,7 +321,7 @@ export async function readEthBalance(wallet: Address, client: ChainClient): Prom
 	return settle(async () => ({ balanceWei: await client.readBalance(wallet) }))
 }
 
-// The one resolver lookup, so every answer about a node's records comes from the same place: `Registry.resolver(node)` for the node itself, never the `.eth` TLD's resolver and never a hardcoded address (docs/RESEARCH.md, section 4.5).
+// The one resolver lookup, so every answer about a node's records comes from the same place: `Registry.resolver(node)` for the node itself, never the `.eth` TLD's resolver and never a hardcoded address.
 // It answers `null` for a name the registry points at no resolver, and that absence is what makes a store for the name's records impossible.
 export async function readResolver(node: Namehash, client: ChainClient): Promise<Result<Address | null, AppError>> {
 	return settle(async () => {
@@ -422,7 +422,7 @@ export async function readWritePermission(store: RecordStore | null, wallet: Add
 // The resolver authorises per node, but each setter is its own function that can be guarded on its own, so a resolver that accepts `setText` says nothing about `setAddr` or `setContenthash`: every setter the form can send is dry-run with the clearing value, because nothing is sent and only whether the resolver accepts this caller decides the answer.
 async function ethWritePermission(store: EthRecordStore, wallet: Address, fields: readonly RecordField[], client: ChainClient): Promise<EthWritePermission> {
 	const clock = await client.readLatestBlock()
-	// The resolver consults its own approvals, and the wrapper's `setApprovalForAll` does not carry over to it, so no approval query can stand in for this (docs/RESEARCH.md, section 5).
+	// The resolver consults its own approvals, and the wrapper's `setApprovalForAll` does not carry over to it, so no approval query can stand in for this.
 	for (const probe of recordWriteProbes(store, fields)) {
 		try {
 			await client.readCall({ to: probe.to, data: probe.data, from: wallet, blockNumber: clock.blockNumber })
@@ -467,7 +467,7 @@ async function ownershipAt(node: Namehash, blockNumber: bigint, client: ChainCli
 	const ownerText = decodeResult(registry.owner, await client.readCall({ to: REGISTRY, data: encodeCall(registry.owner, hexToBytes(node)), blockNumber }))
 	const registryOwner = setAddress(ownerText, 'The owner of this name')
 	const isWrapped = registryOwner !== null && sameAddress(registryOwner, NAME_WRAPPER)
-	// A wrapped name's ERC-1155 id is uint256(namehash(fullName)), not the labelhash (docs/RESEARCH.md, section 11): the wrapper holds the node, so the node is its id.
+	// A wrapped name's ERC-1155 id is uint256(namehash(fullName)), not the labelhash: the wrapper holds the node, so the node is its id.
 	const wrappedOwner = isWrapped ? wrappedHolderOrNull(await client.readCall({ to: NAME_WRAPPER, data: encodeCall(nameWrapper.ownerOf, BigInt(node)), blockNumber })) : null
 	return { owner: isWrapped ? wrappedOwner : registryOwner, isWrapped }
 }
@@ -529,8 +529,8 @@ export async function readEthPrimaryName(wallet: Address, client: ChainClient): 
 export async function readGweiPrimaryName(wallet: Address, client: ChainClient): Promise<Result<PrimaryName, AppError>> {
 	return settle<PrimaryName>(async () => {
 		const clock = await client.readLatestBlock()
-		const data = encodeCall(gweiReverse.reverseResolve, wallet)
-		const recorded = decodeResult(gweiReverse.reverseResolve, await client.readCall({ to: GWEI_NAME_NFT, data, blockNumber: clock.blockNumber }))
+		const data = encodeCall(nameNft.reverseResolve, wallet)
+		const recorded = decodeResult(nameNft.reverseResolve, await client.readCall({ to: GWEI_NAME_NFT, data, blockNumber: clock.blockNumber }))
 		if (recorded.length === 0) return unsetPrimaryName('not-set')
 		const normalized = normalizeName(recorded)
 		if (!normalized.ok) return unsetPrimaryName('not-cross-checked')
@@ -541,9 +541,10 @@ export async function readGweiPrimaryName(wallet: Address, client: ChainClient):
 
 // The name the reverse read answered is looked up by the token id `ens/names.ts` derives from it, so the one derivation is `tokenIdFor`'s: a name that key answers no id for is a name this app cannot confirm.
 // Only a `.gwei` name can be confirmed here, because `tokenIdFor` keys the two systems differently and a name in another system hashes to an id no gwei token holds.
-// `resolve(uint256)` is deliberately not the forward read: it answers the token's owner when no ETH address is set, so it would confirm a name for an account whose ETH record is unset (docs/RESEARCH.md, section 6).
+// `resolve(uint256)` is deliberately not the forward read: it answers the token's owner when no ETH address is set, so it would confirm a name for an account whose ETH record is unset.
 // The token's name and its holder are two questions about one token id, and neither answer is an input to the other: the id is `tokenIdFor`'s, derived from the name the reverse read answered before this function is called, so both calls are issued together and one round trip carries the pair.
-// The name the contract answers is still the gate on the holder: a token that answers another name ends this read with no holder, and the holder's own answer is dropped rather than returned. A revert on either call is no holder, and a fault on either one that is asked fails the read.
+// The name the contract answers is still the gate on the holder: a token that answers another name ends this read with no holder, and the holder's own answer is dropped rather than returned.
+// A revert on either call is no holder, and a fault on either one that is asked fails the read.
 // The answer is the holder rather than a verdict, because the panel states which of "no answer at all" and "another account holds it" it is looking at.
 async function gweiForwardHolder(name: string, blockNumber: bigint, client: ChainClient): Promise<Address | null> {
 	const parsed = parseName(name)
@@ -552,13 +553,13 @@ async function gweiForwardHolder(name: string, blockNumber: bigint, client: Chai
 	if (!derived.ok) return null
 	const tokenId = derived.value
 	const [fullNameAnswer, holderAnswer] = await Promise.all([
-		answeredCall(GWEI_NAME_NFT, encodeCall(gweiReverse.getFullName, tokenId), blockNumber, client),
-		answeredCall(GWEI_NAME_NFT, encodeCall(gweiNameNft.ownerOf, tokenId), blockNumber, client),
+		answeredCall(GWEI_NAME_NFT, encodeCall(nameNft.getFullName, tokenId), blockNumber, client),
+		answeredCall(GWEI_NAME_NFT, encodeCall(nameNft.ownerOf, tokenId), blockNumber, client),
 	])
 	if (fullNameAnswer === null || holderAnswer === null) return null
 	// The name the contract holds has to be this name: a token id derived from one spelling and answered with another means the reverse answer is not the token's name.
-	if (decodedOrNull(() => decodeResult(gweiReverse.getFullName, fullNameAnswer)) !== name) return null
-	const holder = decodedOrNull(() => decodeResult(gweiNameNft.ownerOf, holderAnswer).toLowerCase())
+	if (decodedOrNull(() => decodeResult(nameNft.getFullName, fullNameAnswer)) !== name) return null
+	const holder = decodedOrNull(() => decodeResult(nameNft.ownerOf, holderAnswer).toLowerCase())
 	return holder !== null && isAddress(holder) ? holder : null
 }
 
@@ -606,7 +607,7 @@ type ForwardRecord =
 // The record editor's own Ethereum address row is the plain `addr(bytes32)` read alone (`ens/record-store.ts` `ethReadRequest`): this fallback is the forward check's rule, asked of the account's name and of the target alike.
 async function ethForwardRecord(node: Namehash, resolver: Address, blockNumber: bigint, client: ChainClient): Promise<ForwardRecord> {
 	const nodeBytes = hexToBytes(node)
-	const address = await driveableAnswer({ to: resolver, data: encodeCall(resolverRecordRead.addr, nodeBytes), decode: (answer) => decodeResult(resolverRecordRead.addr, answer) }, blockNumber, client)
+	const address = await driveableAnswer({ to: resolver, data: encodeCall(publicResolver.addr, nodeBytes), decode: (answer) => decodeResult(publicResolver.addr, answer) }, blockNumber, client)
 	if (address !== null) return { kind: 'answer', forward: forwardValueOrNull(address) }
 	const coinBytes = await driveableAnswer({ to: resolver, data: encodeCall(resolverAddrCoin.addr, { node: nodeBytes, coinType: COIN_ETH }), decode: (answer) => decodeResult(resolverAddrCoin.addr, answer) }, blockNumber, client)
 	if (coinBytes !== null) return { kind: 'answer', forward: forwardCoinValueOrNull(coinBytes) }
@@ -726,7 +727,7 @@ async function readGweiPrimaryTarget(name: string, wallet: Address, client: Chai
 	}
 }
 
-// `NameNFT` answers the ETH row through its multicoin getter, whose fallback is the token owner, so an unset record and a record repeating the owner read alike — and the fallback is the address the name resolves to, so the holder stands in for the record the name does not carry (docs/RESEARCH.md, section 13.2).
+// `NameNFT` answers the ETH row through its multicoin getter, whose fallback is the token owner, so an unset record and a record repeating the owner read alike — and the fallback is the address the name resolves to, so the holder stands in for the record the name does not carry.
 // That is why a `.gwei` name whose owner is the connected account is already past the first step: its reverse record resolves to that account with no record written.
 async function gweiForwardAt(store: GweiRecordStore, owner: Address | null, blockNumber: bigint, client: ChainClient): Promise<Address | null> {
 	const request = recordReadRequest(store, ETH_ADDRESS_FIELD, owner)
@@ -734,7 +735,7 @@ async function gweiForwardAt(store: GweiRecordStore, owner: Address | null, bloc
 	return value.length === 0 ? owner : setAddress(value, `The ${ETH_ADDRESS_RECORD_PHRASE} for this name`)
 }
 
-// `not-cross-checked` is what this app says about a reverse answer it cannot turn into a name at all, which is the one case left with nothing to check; an unset ETH record, an ENSv1 record a previous holder left and a resolver that reverts all still name a name, and they reach `disconnected` (docs/RESEARCH.md, open questions).
+// `not-cross-checked` is what this app says about a reverse answer it cannot turn into a name at all, which is the one case left with nothing to check; an unset ETH record, an ENSv1 record a previous holder left and a resolver that reverts all still name a name, and they reach `disconnected`.
 function primaryNameSet(name: string, system: PrimaryNameSystem): PrimaryName {
 	return { status: 'set', name, system }
 }
@@ -745,53 +746,61 @@ function unsetPrimaryName(reason: PrimaryNameUnsetReason): PrimaryName {
 
 // The name a connected account shows, by the user's precedence: the `.gwei` primary name first, then the `.eth` one, and nothing when neither system answers a name.
 // Both answers this is handed already carry the forward cross-check the two reads fold into `status: 'set'`, so `disconnected`, `not-set` and `not-cross-checked` are each a reverse record that is not properly configured and none of them surfaces here.
-export function connectedPrimaryName(gwei: PrimaryName, eth: PrimaryName): string | null {
-	if (gwei.status === 'set') return gwei.name
-	if (eth.status === 'set') return eth.name
+export function connectedPrimaryName(gweiName: PrimaryName, ethName: PrimaryName): string | null {
+	if (gweiName.status === 'set') return gweiName.name
+	if (ethName.status === 'set') return ethName.name
 	return null
 }
 
-type EthTarget = {
+type TargetFields = {
 	readonly name: string
 	readonly label: string
-	readonly node: Namehash
 	readonly tokenId: bigint
 }
 
-type GweiTarget = {
-	readonly name: string
-	readonly label: string
+type EthTarget = TargetFields & {
+	readonly node: Namehash
+}
+
+type GweiTarget = TargetFields & {
 	readonly labelByteLength: number
-	readonly tokenId: bigint
+}
+
+// The two systems' targets share everything but one field each: the same TLD check, the same token id, and the same first label, so one builder answers both and neither system's refusals can drift from the other's.
+const TARGET_RULES = {
+	eth: { tld: TLD_ETH, missingLabelText: 'Type a second-level .eth name.' },
+	gwei: { tld: TLD_GWEI, missingLabelText: 'Type a .gwei name.' },
+} as const
+
+function targetFieldsFor(parsed: ParsedName, system: PrimaryNameSystem): Result<TargetFields, AppError> {
+	const rule = TARGET_RULES[system]
+	if (parsed.tld !== rule.tld) {
+		return { ok: false, error: { kind: 'input', field: 'name', message: `This is the .${system} system, so ${parsed.name} cannot be read here.` } }
+	}
+	const tokenId = tokenIdFor(parsed)
+	if (!tokenId.ok) return { ok: false, error: tokenId.error }
+	const label = parsed.labels[0]
+	if (label === undefined) return { ok: false, error: { kind: 'input', field: 'name', message: rule.missingLabelText } }
+	return { ok: true, value: { name: parsed.name, label, tokenId: tokenId.value } }
 }
 
 function ethTargetFor(parsed: ParsedName): Result<EthTarget, AppError> {
-	if (parsed.tld !== TLD_ETH) {
-		return { ok: false, error: { kind: 'input', field: 'name', message: `This is the .eth system, so ${parsed.name} cannot be read here.` } }
-	}
-	const tokenId = tokenIdFor(parsed)
-	if (!tokenId.ok) return { ok: false, error: tokenId.error }
-	const label = parsed.labels[0]
-	if (label === undefined) return { ok: false, error: { kind: 'input', field: 'name', message: 'Type a second-level .eth name.' } }
-	return { ok: true, value: { name: parsed.name, label, node: namehash(parsed.name), tokenId: tokenId.value } }
+	const fields = targetFieldsFor(parsed, 'eth')
+	if (!fields.ok) return fields
+	return { ok: true, value: { ...fields.value, node: namehash(fields.value.name) } }
 }
 
 function gweiTargetFor(parsed: ParsedName): Result<GweiTarget, AppError> {
-	if (parsed.tld !== TLD_GWEI) {
-		return { ok: false, error: { kind: 'input', field: 'name', message: `This is the .gwei system, so ${parsed.name} cannot be read here.` } }
-	}
-	const tokenId = tokenIdFor(parsed)
-	if (!tokenId.ok) return { ok: false, error: tokenId.error }
-	const label = parsed.labels[0]
-	if (label === undefined) return { ok: false, error: { kind: 'input', field: 'name', message: 'Type a .gwei name.' } }
-	return { ok: true, value: { name: parsed.name, label, labelByteLength: labelByteLength(label), tokenId: tokenId.value } }
+	const fields = targetFieldsFor(parsed, 'gwei')
+	if (!fields.ok) return fields
+	return { ok: true, value: { ...fields.value, labelByteLength: labelByteLength(fields.value.label) } }
 }
 
 async function readEthNameStatus(target: EthTarget, durationSeconds: bigint, client: ChainClient): Promise<EthNameStatus> {
 	const clock = await client.readLatestBlock()
 	const readAt = (to: Address, data: Hex): Promise<Hex> => client.readCall({ to, data, blockNumber: clock.blockNumber })
 
-	// The expiry is `nameExpires`, never the registrar's `ownerOf`: that call reverts once a name has expired, so using it as a liveness test would turn an expired name into an error (docs/RESEARCH.md, section 4.1).
+	// The expiry is `nameExpires`, never the registrar's `ownerOf`: that call reverts once a name has expired, so using it as a liveness test would turn an expired name into an error.
 	const expiry = readExpiry(decodeResult(baseRegistrar.nameExpires, await readAt(BASE_REGISTRAR, encodeCall(baseRegistrar.nameExpires, target.tokenId))), 'The expiry of this name')
 	const gracePeriodSeconds = decodeResult(ethRenewerV1.GRACE_PERIOD, await readAt(ETH_RENEWER_V1, encodeCallWithoutArguments(ethRenewerV1.GRACE_PERIOD)))
 	const state = nameStateFor(expiry, clock.timestampSeconds, gracePeriodSeconds)
@@ -820,7 +829,7 @@ async function readEthNameStatus(target: EthTarget, durationSeconds: bigint, cli
 }
 
 async function readQuote(target: EthTarget, durationSeconds: bigint, blockNumber: bigint, readAt: (to: Address, data: Hex) => Promise<Hex>): Promise<EthRenewalQuote> {
-	// The third argument is the payment token, not the payer: it is the same token the renewal pulls from the wallet (docs/RESEARCH.md, section 2.1).
+	// The third argument is the payment token, not the payer: it is the same token the renewal pulls from the wallet.
 	const data = encodeCall(ethRenewerV1.getRenewPrice, { label: target.label, duration: durationSeconds, paymentToken: USDC })
 	const quoteUnits = decodeResult(ethRenewerV1.getRenewPrice, await readAt(ETH_RENEWER_V1, data))
 	return { name: target.name, durationSeconds, quoteUnits, blockNumber }
@@ -834,16 +843,16 @@ function nameStateFor(expiry: bigint, now: bigint, gracePeriodSeconds: bigint): 
 	return { status: 'expired-past-grace' }
 }
 
-// The tolerance the in-grace comparison allows, in either direction: a contract answer that differs from the expiry arithmetic by up to one second is accepted, whichever side it falls on (docs/RESEARCH.md, section 12.1).
+// The tolerance the in-grace comparison allows, in either direction: a contract answer that differs from the expiry arithmetic by up to one second is accepted, whichever side it falls on.
 // It cannot tighten to zero: the contract derives its window from a `bonusPeriod` one second longer than the premigration bonus the recorded names carry, so an exact test would refuse a name the chain renews.
-// Every reading section 12.1 records inside the window falls on the low side, one second below the arithmetic, and a name whose premigration bonus differed could put the answer a second above, which the same tolerance accepts.
+// Every reading measured inside the window falls on the low side, one second below the arithmetic, and a name whose premigration bonus differed could put the answer a second above, which the same tolerance accepts.
 const GRACE_AGREEMENT_SECONDS = 1n
 
 function arithmeticRemainingGraceSeconds(state: NameState, now: bigint): bigint {
 	return state.status === 'in-grace' ? state.graceEndsAt - now : 0n
 }
 
-// The wording is `formatDays`' wording, so one duration reads the same in this sentence as in every panel sentence beside it: this module sits below `ui/format.ts` in the layering (docs/STYLE.md, section 3) and cannot import it, and the disagreement is decided here, where both figures are in hand, so the three lines of arithmetic are repeated rather than the sentence being assembled in a view (docs/STYLE.md, section 6.4).
+// The wording is `formatDays`' wording, so one duration reads the same in this sentence as in every panel sentence beside it: this module sits below `ui/format.ts` in the layering and cannot import it, and the disagreement is decided here, where both figures are in hand, so the three lines of arithmetic are repeated rather than the sentence being assembled in a view.
 function describeGraceWindow(seconds: bigint): string {
 	const days = seconds / SECONDS_PER_DAY
 	if (days <= 0n) return 'less than a day'

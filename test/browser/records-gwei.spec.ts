@@ -4,7 +4,7 @@ import { curatedRecordFields } from '../../src/ens/records.js'
 import { DEFAULT_OWNER, etherscanLink, FIXTURE_ACCOUNT as ACCOUNT, FIXTURE_URL_TEXT, GWEI_NAME_NFT_ADDRESS, installMockWallet, openTab, RESOLVER_ADDRESS, readRequestLog, readSentTransactions, gweiRecordsRpcScript, submitName, watchForErrors } from './harness.js'
 import type { GweiRecordsFixture, MockRequest, MockSentTransaction } from './harness.js'
 
-// A `.gwei` name's records live in the contract that holds the name, so every read and write here is keyed by the token id and answered by `NameNFT` alone: the scripted wallet has no registry and no resolver answer at all, which is what makes a stray lookup fail this file rather than pass it.
+// A `.gwei` name's records live in the contract that holds the name.
 
 const OWNER_CHECKSUMMED = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045'
 const GWEI_NAME = 'ens.gwei'
@@ -13,7 +13,7 @@ const TOKEN_ID = BigInt('0x3d79608187e540a4d69cc8e2fe0f28e6c68bcc26870d3984f53ab
 const DAY = 86_400n
 const NOW = 1_795_840_839n
 const SAVE = 'Save changed records'
-// The rows the panel lists before its read has answered, which are every curated field the `.gwei` form can edit: the five coins, every text key and the content hash, the coins the token holds no value for included.
+// The rows the panel lists before its read has answered, which are every curated field the `.gwei` form can edit.
 const CURATED_ROWS = curatedRecordFields().length
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
 // A published IPFS CID as a reader copies it out of another client, the ENSIP-7 bytes the token stores for it, and the text form those bytes name.
@@ -21,12 +21,12 @@ const BARE_CID = 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'
 const IPFS_BYTES = '0xe301017012209d6c2be50f706953479ab9df2ce3edca90b68053c00b3004b7f0accbe1e8eedf'
 const IPFS_DISPLAY = 'ipfs://bafybeie5nqv6kd3qnfjupgvz34woh3oksc3iau6abmyajn7qvtf6d2ho34'
 const NOT_OWNER = /ens\.gwei is owned by/
-// A refusal whose `ownerOf` answer is the zero address names no account and stops on that fact, because the account it could ask the reader to connect is the one it says the app cannot identify.
+// A refusal whose `ownerOf` answer is the zero address names no account and stops on that fact.
 const NO_HOLDER = /^ens\.gwei is not owned by your account\. This app cannot tell which account holds ens\.gwei\.$/
 const IN_GRACE = /ens\.gwei is inside its grace period, so you cannot change its records here/
 const PAST_GRACE = /ens\.gwei is past its grace period, so you cannot renew it or change its records here\. This app does not register \.gwei names, so the name cannot be registered here\./
 const NOT_REGISTERED = /ens\.gwei is not registered, so you cannot change its records here\. This app does not register \.gwei names, so the name cannot be registered here\./
-// The getters `NameNFT` answers: the expiry, the holder, and the three record surfaces. Every one of them is a `uint256`-keyed call, so no `.eth` read can produce one.
+// The getters `NameNFT` answers: the expiry, the holder, and the three record surfaces.
 const GWEI_GETTERS = ['0x17c95709', '0x6352211e', '0x724474cd', '0x308e3386', '0xcb323d76']
 
 function hexWord(value: bigint): string {
@@ -113,7 +113,7 @@ test('a .gwei name is read from the contract that holds it, with no resolver any
 	await expect(panel.getByText(`On chain: ${FIXTURE_URL_TEXT}`)).toBeVisible()
 	// The editable rows are the statement that the account may write, so the status region itself holds no permission sentence.
 	await expect(panel.locator('p.status[aria-live="polite"]')).toHaveText('')
-	// One submit starts all three tabs' reads, so the log belongs to the page: every read of this name, the Renew tab's status read included, is a `uint256`-keyed call to the contract that holds it, and no resolver answered one of them.
+	// One submit starts all three tabs' reads, so the log belongs to the page.
 	const reads = (await readRequestLog(page)).filter((request) => request.method === 'eth_call')
 	const recordReads = reads.filter((request) => GWEI_GETTERS.includes(selectorOf(request)))
 	expect(recordReads.length).toBeGreaterThan(0)
@@ -122,7 +122,7 @@ test('a .gwei name is read from the contract that holds it, with no resolver any
 	expect(failures).toEqual([])
 })
 
-// `NameNFT` answers the ETH address with the token owner when no address record is set, so an answer equal to the holder is shown as unset: the row holds an empty draft and writes nothing unless the user types a value (docs/RESEARCH.md, section 13.2).
+// `NameNFT` answers the ETH address with the token owner when no address record is set.
 test('an ETH address that reads back as the token owner is shown as unset and never written back', async ({ page }) => {
 	const panel = await openRecords(page, fixture({ owner: ACCOUNT, ethAddress: ACCOUNT }))
 
@@ -211,17 +211,16 @@ test('an account that does not hold the .gwei name is refused and sends nothing'
 	const panel = await openRecords(page, fixture({ owner: DEFAULT_OWNER }))
 
 	await expect(panel.getByText(NOT_OWNER)).toBeVisible()
-	// The holder is printed as its whole checksummed address twice, once as the fact and once as the account to reconnect, because a fragment behind a tooltip is not an address to connect.
+	// The holder is printed as its whole checksummed address twice, once as the fact and once as the account to reconnect.
 	const holder = panel.locator('.banner span.panel__address')
 	await expect(holder).toHaveCount(2)
 	await expect(holder.first()).toHaveText(OWNER_CHECKSUMMED)
 	await expect(holder.last()).toHaveText(OWNER_CHECKSUMMED)
 	await expect(holder.first()).not.toHaveAttribute('title')
 	await expect(panel.getByText(`ens.gwei is owned by ${OWNER_CHECKSUMMED}. Reconnect with ${OWNER_CHECKSUMMED} to change these records.`)).toBeVisible()
-	// The refusal and its remedy are the whole sentence: which contract rule granted the write is the module's fact, not a clause the reader has to get past.
+	// The refusal and its remedy are the whole sentence: which contract rule granted the write is the module's fact.
 	await expect(panel.getByText(/a \.gwei record write comes from the owner alone/)).toHaveCount(0)
-	// The refusal fills the form's banner slot and the form stays: the values the name holds are still the reader's to see, and every control the write would use is disabled rather than gone.
-	// The two rows the token answered a value for state it under the box, and the box holds the value the reader would edit.
+	// The refusal fills the form's banner slot and the form stays.
 	await expect(panel.getByText(/On chain:/)).toHaveCount(2)
 	await expect(panel.getByLabel('url', { exact: true })).toHaveValue(FIXTURE_URL_TEXT)
 	await expect(panel.getByLabel('url', { exact: true })).toBeDisabled()
@@ -230,7 +229,7 @@ test('an account that does not hold the .gwei name is refused and sends nothing'
 	expect(await readSentTransactions(page)).toEqual([])
 })
 
-// An `ownerOf` answer of the zero address leaves the refusal no account to name: it states that gap rather than printing a contract address as though it held the name, and it still ends on the only remedy a `.gwei` name has.
+// An `ownerOf` answer of the zero address leaves the refusal no account to name.
 test('an account that does not hold a .gwei name with no recorded holder is told the holder cannot be determined', async ({ page }) => {
 	const panel = await openRecords(page, fixture({ owner: ZERO_ADDRESS }))
 
@@ -240,35 +239,23 @@ test('an account that does not hold a .gwei name with no recorded holder is told
 	expect(await readSentTransactions(page)).toEqual([])
 })
 
-// The grace window is the one state of the three with a remedy on this page, so it is the only one whose refusal names the renewal.
-test('a .gwei name inside its grace period is refused as inactive and names the renewal that still works', async ({ page }) => {
-	const panel = await openRecords(page, fixture({ expiry: NOW - 10n * DAY }))
+// The grace window is the one state of the three with a remedy on this page.
+const INACTIVE_STATES: readonly { readonly label: string; readonly overrides: Partial<GweiRecordsFixture>; readonly sentence: RegExp; readonly namesRenewal: boolean }[] = [
+	{ label: 'inside its grace period', overrides: { expiry: NOW - 10n * DAY }, sentence: IN_GRACE, namesRenewal: true },
+	{ label: 'past its grace period', overrides: { expiry: NOW - 400n * DAY }, sentence: PAST_GRACE, namesRenewal: false },
+	{ label: 'never registered', overrides: { expiry: 0n, ethAddress: undefined, texts: {} }, sentence: NOT_REGISTERED, namesRenewal: false },
+]
 
-	await expect(panel.getByText(IN_GRACE)).toBeVisible()
-	await expect(panel.getByText('You can change its records once it is active. Renew it in the Renew tab.')).toBeVisible()
-	await expect(panel.getByRole('button', { name: SAVE })).toBeDisabled()
-	expect(await readSentTransactions(page)).toEqual([])
-})
+for (const { label, overrides, sentence, namesRenewal } of INACTIVE_STATES) {
+	test(`a .gwei name ${label} is refused as inactive and ${namesRenewal ? 'names the renewal that still works' : 'promises no renewal'}`, async ({ page }) => {
+		const panel = await openRecords(page, fixture(overrides))
 
-// A released name cannot be renewed, so the grace window's sentence would be false here: the state is the whole of what the panel says.
-test('a .gwei name past its grace period is refused as released and promises no renewal', async ({ page }) => {
-	const panel = await openRecords(page, fixture({ expiry: NOW - 400n * DAY }))
-
-	await expect(panel.getByText(PAST_GRACE)).toBeVisible()
-	await expect(panel.getByText(/Renew it in the Renew tab/)).toHaveCount(0)
-	await expect(panel.getByRole('button', { name: SAVE })).toBeDisabled()
-	expect(await readSentTransactions(page)).toEqual([])
-})
-
-// A name that was never registered has no expiry at all: there is no renewal for it to be inside, so the grace sentence would be false here too.
-test('a .gwei name that was never registered is refused as not registered, with no renewal promised', async ({ page }) => {
-	const panel = await openRecords(page, fixture({ expiry: 0n, ethAddress: undefined, texts: {} }))
-
-	await expect(panel.getByText(NOT_REGISTERED)).toBeVisible()
-	await expect(panel.getByText(/Renew it in the Renew tab/)).toHaveCount(0)
-	await expect(panel.getByRole('button', { name: SAVE })).toBeDisabled()
-	expect(await readSentTransactions(page)).toEqual([])
-})
+		await expect(panel.getByText(sentence)).toBeVisible()
+		await expect(panel.getByText('You can change its records once it is active. Renew it in the Renew tab.')).toHaveCount(namesRenewal ? 1 : 0)
+		await expect(panel.getByRole('button', { name: SAVE })).toBeDisabled()
+		expect(await readSentTransactions(page)).toEqual([])
+	})
+}
 
 test('a reverted .gwei record write is readable and the panel re-reads the records', async ({ page }) => {
 	const panel = await openRecords(page, fixture({ writeRevertReason: 'Expired()' }), { receiptStatus: '0x0' })
@@ -276,7 +263,7 @@ test('a reverted .gwei record write is readable and the panel re-reads the recor
 	await panel.getByLabel('url', { exact: true }).fill('https://example.org')
 	await panel.getByRole('button', { name: SAVE }).click()
 
-	await expect(panel.getByText(/The write to the url text record reverted on chain: Expired\(\)/)).toBeVisible()
-	await expect(panel.getByText(/no further record of this save was left to send/)).toBeVisible()
+	await expect(panel.getByText(/The record write reverted on chain: Expired\(\)/)).toBeVisible()
+	await expect(panel.getByText(/no other record of this save was sent/)).toBeVisible()
 	await expect(panel.getByText(`On chain: ${FIXTURE_URL_TEXT}`)).toBeVisible()
 })

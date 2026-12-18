@@ -54,9 +54,9 @@ test('formatRecordCount is singular for one record and plural for none or many',
 })
 
 test('errorText says the same thing for each error kind', () => {
-	assert.equal(errorText({ kind: 'rejected' }), 'The wallet cancelled the request.')
+	assert.equal(errorText({ kind: 'rejected' }), 'Your wallet cancelled the request.')
 	assert.equal(errorText({ kind: 'input', field: 'name', message: 'Type the .eth name you want to renew.' }), 'Type the .eth name you want to renew.')
-	// The timeout sentence is the one `chain/chain-client.ts` raises, mapped through `toAppError`, so this case reads the copy a panel shows for a bound that elapsed rather than a message nothing produces.
+	// The timeout sentence is the one `chain/chain-client.ts` raises, mapped through `toAppError`.
 	const timedOut = toAppError(new RpcTimeoutError('The read did not come back from your wallet in time, so nothing was shown. Reload this page to try again.'))
 	assert.equal(errorText(timedOut), 'The read did not come back from your wallet in time, so nothing was shown. Reload this page to try again.')
 })

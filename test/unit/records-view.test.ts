@@ -9,13 +9,17 @@ import { CHAIN_ID } from '../../src/ens/addresses.js'
 import type { Address, Hex } from '../../src/ens/addresses.js'
 import type { InjectedProvider } from '../../src/wallet/eip1193.js'
 import { namehash } from '../../src/ens/names.js'
-import { COIN_BTC, COIN_ETH, COIN_LTC } from '../../src/ens/coins.js'
+import { COIN_ETH } from '../../src/ens/coins.js'
 import { curatedRecordFields } from '../../src/ens/records.js'
 import type { RecordRead } from '../../src/ens/records.js'
 import { ethRecordStore, gweiRecordStore } from '../../src/ens/record-store.js'
 import { viewRecords } from '../../src/ui/records.js'
 import { attributeOf, elementSkeleton, elementTree, elementsWhere, inlineText, renderedText } from './vnode-tree.js'
 import type { ElementVNode } from './vnode-tree.js'
+
+// The two coin types this file writes are its own literals, so a curated coin moving to another number fails here.
+const BTC_COIN_TYPE = 0n
+const LTC_COIN_TYPE = 2n
 
 const WALLET: Address = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'
 const OWNER: Address = '0xd8da6bf26964af9d7eed9e03e53415d37aa96045'
@@ -26,8 +30,7 @@ const ETH_NODE = namehash(ETH_NAME)
 const GWEI_NODE = namehash(GWEI_NAME)
 const BLOCK_NUMBER = 26_428_172n
 const IPFS_BYTES: Hex = '0xe301017012209d6c2be50f706953479ab9df2ce3edca90b68053c00b3004b7f0accbe1e8eedf'
-// Every curated field: the five coins, the six text keys and the content hash, which are the rows the form lists before any read has answered, because that set is decided by the curated list and never by the answer.
-// The marks a loading form holds are those rows' own slots and nothing else: the region above them states no line of its own, because a line it held would stop taking its space when the answer landed and every row below it would move.
+// The marks a loading form holds are those rows' own slots and nothing else.
 const CURATED_ROWS = curatedRecordFields().length
 const GROUPS = 3
 const ADDERS = 2
@@ -52,23 +55,22 @@ function fakeProvider(): InjectedProvider {
 	}
 }
 
-// One curated coin of each kind of answer: the Ethereum row with an account, a Bitcoin row with a value, and the Litecoin and Dogecoin rows and the Solana row read empty, so the landed set has a row that fills and rows that keep their place holding nothing.
-// No other coin and no other text key is reported, so the case measures the skeleton the panel renders rather than the rows a fixture adds to it.
+// One curated coin of each kind of answer: the Ethereum row with an account, a Bitcoin row with a value.
 const BTC_BYTES: Hex = `0x00${'11'.repeat(20)}`
 const VALUES: readonly RecordRead[] = [
 	{ field: { kind: 'address', coinType: COIN_ETH }, value: OWNER },
-	{ field: { kind: 'address', coinType: COIN_BTC }, value: BTC_BYTES },
+	{ field: { kind: 'address', coinType: BTC_COIN_TYPE }, value: BTC_BYTES },
 	{ field: { kind: 'text', key: 'url' }, value: 'https://example.com' },
 	{ field: { kind: 'contenthash' }, value: IPFS_BYTES },
 ]
 
-// The panel as it stands while the name's round is running, and as it stands once the round has granted writing: the two states the skeleton has to hold equal, built from the same name so nothing but the read differs.
+// The panel as it stands while the name's round is running.
 function panelState(name: string, read: RecordsRead): State {
 	const state = createInitialState({ injected: { status: 'available', provider: fakeProvider() } })
 	return {
 		...state,
 		wallet: { status: 'connected', epoch: 4, account: WALLET, chainId: CHAIN_ID },
-		nameEntry: { draft: name, error: null, filled: null, submitted: name },
+		nameEntry: { draft: name, error: null, submitted: name },
 		records: { ...state.records, name, read },
 	}
 }
@@ -85,7 +87,7 @@ const ETH_LOADED = panelState(ETH_NAME, {
 	values: VALUES,
 } satisfies EthLoadedRecordsRead)
 
-// The same name's read once it has answered that this account may not write it: the ordinary answer for a name somebody else owns, and the one landing that must not take the form off the page.
+// The same name's read once it has answered that this account may not write it.
 const ETH_REFUSED = panelState(ETH_NAME, {
 	status: 'loaded',
 	system: 'eth',
@@ -147,12 +149,12 @@ function storedLines(tree: VNode<State>): readonly ElementVNode[] {
 	return elementTree(tree).filter((element) => element.tag === 'p' && String(attributeOf(element, 'id')).endsWith('-current'))
 }
 
-// Every control the panel renders, by the tag, `id` and `type` the skeleton comparison names it by, so a case can read the attributes that are allowed to differ against the controls that carry them.
+// Every control the panel renders, by the tag, `id` and `type` the skeleton comparison names it by.
 function controls(tree: VNode<State>): readonly ElementVNode[] {
 	return elementTree(tree).filter((element) => (element.tag === 'input' || element.tag === 'button') && attributeOf(element, 'class') !== 'spinner')
 }
 
-// The save's mark is the queue the page is still driving: a save in flight draws it beside the running label, and a hold the page has stopped waiting on keeps the control disabled, drops the mark and returns it to its own label, exactly as the frozen `Read` beside it keeps that label and loses its ring.
+// The save's mark is the queue the page is still driving: a save in flight draws it beside the running label.
 test('the save draws its mark only while the queue is progressing and none in a terminal hold', () => {
 	const pending: State = { ...ETH_LOADED, tx: { status: 'pending', epoch: 6, flow: 'records', sentSteps: [] } }
 	assert.deepEqual(saveControl(viewRecords(pending, actions)), { text: SAVE_SENDING, disabled: true, marks: 1 })
@@ -162,8 +164,7 @@ test('the save draws its mark only while the queue is progressing and none in a 
 	}
 })
 
-// The elements the panel renders are the same while the round runs and after the answer lands, so nothing on the page is inserted, removed or moved when data arrives.
-// The comparison is the depth-first tag sequence with the spinners elided, plus every attribute of every control except its event handlers and the four a datum travels in; text and a slot's child are what is left that may change.
+// The comparison is the depth-first tag sequence with the spinners elided.
 test('the .eth record form renders one skeleton while the read runs and after it lands', () => {
 	const loading = viewRecords(ETH_LOADING, actions)
 	const loaded = viewRecords(ETH_LOADED, actions)
@@ -184,8 +185,7 @@ test('the .gwei record form renders one skeleton while the read runs and after i
 	assert.equal(elementsWhere(loaded, 'role', 'img').length, 0)
 })
 
-// The read that refuses this account's write is the ordinary answer for a name the account does not own, so it renders the form the round was already showing: the refusal fills the banner slot at the head, and every control the write would use is disabled rather than removed.
-// A landing that replaced the form with the values alone would be the layout moving under the reader as the answer arrived, which is the one thing this panel's shape exists to prevent.
+// The read that refuses this account's write is the ordinary answer for a name the account does not own.
 test('a read that refuses the write lands in the form, with the refusal in the slot the panel already holds', () => {
 	for (const [loading, refused] of [[ETH_LOADING, ETH_REFUSED], [GWEI_LOADING, GWEI_REFUSED]] as const) {
 		const before = viewRecords(loading, actions)
@@ -211,7 +211,7 @@ test('a read that refuses the write lands in the form, with the refusal in the s
 	}
 })
 
-// The rows, the group headings and the two adders are decided by the curated list, which is known before the read: the reader sees the form they are about to fill while the values are still being read.
+// The rows, the group headings and the two adders are decided by the curated list.
 test('the loading form holds the curated rows, their headings and both adders before any answer', () => {
 	const loading = viewRecords(ETH_LOADING, actions)
 
@@ -227,7 +227,7 @@ test('the loading form holds the curated rows, their headings and both adders be
 	for (const button of elementsWhere(loading, 'class', 'button')) assert.equal(attributeOf(button, 'disabled'), true, `${inlineText(button)} waits for the read`)
 })
 
-// The wait is per value rather than per panel: each row's stored-value line holds the mark where the value will land, and the region above the form holds nothing at all, because every value this panel waits for lands in a row.
+// The wait is per value rather than per panel: each row's stored-value line holds the mark where the value will land.
 test('each curated row states its own wait while the read runs', () => {
 	const loading = viewRecords(ETH_LOADING, actions)
 
@@ -241,7 +241,7 @@ test('each curated row states its own wait while the read runs', () => {
 	assert.equal(elementsWhere(addressLine, 'class', 'panel__address').length, 1)
 })
 
-// A landed value replaces the mark in place: the boxes take the values the answer gave and every control becomes usable, with no element of the shape changing.
+// A landed value replaces the mark in place: the boxes take the values the answer gave and every control becomes usable.
 test('the landed answer fills the same boxes and leaves the same controls', () => {
 	const loading = viewRecords(ETH_LOADING, actions)
 	const loaded = viewRecords(ETH_LOADED, actions)
@@ -272,10 +272,10 @@ test('the landed answer fills the same boxes and leaves the same controls', () =
 	assert.equal(controls(loaded).length, controls(unread).length, 'the landing adds and removes no control')
 })
 
-// The landed answer fills the curated coin row it answered and leaves the row it did not holding nothing: a coin the name holds no value for is a row whose value is empty, never a row that arrives with the answer and pushes the text group, both adders and the save control down the panel.
+// The landed answer fills the curated coin row it answered and leaves the row it did not holding nothing.
 test('a landed coin row shows its value while a coin the read answered nothing for keeps its row holding nothing', () => {
 	const loaded = viewRecords(ETH_LOADED, actions)
-	const ltcId = `record-address-${COIN_LTC.toString()}`
+	const ltcId = `record-address-${LTC_COIN_TYPE.toString()}`
 	const btcLine = elementsWhere(loaded, 'id', 'record-address-0-current')[0]
 	const ltcLine = elementsWhere(loaded, 'id', `${ltcId}-current`)[0]
 	assert.ok(btcLine !== undefined, 'the Bitcoin row states what the chain holds')
@@ -291,11 +291,10 @@ test('a landed coin row shows its value while a coin the read answered nothing f
 	assert.equal(attributeOf(ltc, 'disabled'), false, 'a row the read answered takes edits even when its value is empty')
 })
 
-// The read is idle and the slice holds no name, which a wallet move leaves while a flow keeps the tab area on the page: the panel renders the form with every value empty and every control disabled rather than the empty frame a null name would otherwise leave under the strip.
-// A read the page has not started draws no mark and states no value, so the panel says nothing about a round nobody started; it still shows where every value will land.
+// The read is idle and the slice holds no name, which a wallet move leaves while a flow keeps the tab area on the page.
 test('an idle read with no name renders the form rather than an empty frame', () => {
 	const state = panelState(ETH_NAME, { status: 'idle' })
-	const nameless: State = { ...state, nameEntry: { draft: '', error: null, filled: null, submitted: ETH_NAME }, records: { ...state.records, name: null } }
+	const nameless: State = { ...state, nameEntry: { draft: '', error: null, submitted: ETH_NAME }, records: { ...state.records, name: null } }
 	const rendered = viewRecords(nameless, actions)
 
 	assert.equal(rows(rendered).length, CURATED_ROWS)

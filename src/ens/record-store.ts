@@ -1,4 +1,4 @@
-import { decodeResult, encodeCall, gweiAddrCoinRead, gweiAddrCoinWrite, gweiRecordRead, gweiRecordWrite, gweiNameNft, resolverAddrCoin, resolverRecordRead, resolverSetAddr, resolverSetAddrCoin, resolverWrite } from '../eth/abi.js'
+import { decodeResult, encodeCall, nameNft, publicResolver, resolverAddrCoin, resolverSetAddr, resolverSetAddrCoin } from '../eth/abi.js'
 import { bytesToHex, hexToBytes } from '../eth/hex.js'
 import type { Result } from '../result.js'
 import type { Address, Hex } from './addresses.js'
@@ -9,7 +9,7 @@ import { CONTENT_HASH_BYTES_TEXT } from './records.js'
 import type { RecordChange, RecordField } from './records.js'
 
 // The record store is the one module that knows which contract answers a record read or write and how that contract keys the record.
-// `.eth` keys one by the `bytes32` node and answers at whatever resolver the name points at; `.gwei` keys one by the token id and answers at `NameNFT` itself, which is its own record store with no registry to ask (docs/RESEARCH.md, section 6).
+// `.eth` keys one by the `bytes32` node and answers at whatever resolver the name points at; `.gwei` keys one by the token id and answers at `NameNFT` itself, which is its own record store with no registry to ask.
 // Tier 2: every input is an argument, every answer is a value, and nothing here reads, sends, or knows a clock.
 export type RecordStore =
 	| { readonly kind: 'eth'; readonly node: Namehash; readonly resolver: Address }
@@ -35,7 +35,7 @@ export type RecordStoreIdentity =
 	| { readonly kind: 'fixed' }
 	| { readonly kind: 'resolver'; readonly node: Namehash; readonly resolver: Address }
 
-// This store's own error type for a value no setter can carry; the caller that holds a form maps it into its own channel (docs/STYLE.md, section 7.5).
+// This store's own error type for a value no setter can carry; the caller that holds a form maps it into its own channel.
 export type RecordStoreError = {
 	readonly kind: 'input'
 	readonly field: 'records'
@@ -48,7 +48,7 @@ export function ethRecordStore(node: Namehash, resolver: Address): EthRecordStor
 	return { kind: 'eth', node, resolver }
 }
 
-// The token id is `uint256(namehash(fullName))` (docs/RESEARCH.md, section 6.1), which is the name's node read as an integer, so this store derives it from the node rather than taking a second figure a caller could leave disagreeing with it; the store keeps that id and no node.
+// The token id is `uint256(namehash(fullName))`, which is the name's node read as an integer, so this store derives it from the node rather than taking a second figure a caller could leave disagreeing with it; the store keeps that id and no node.
 // `tokenIdFor` answers the same id from a parsed name and cannot answer it from a node, so a caller that already hashed the name hands the node over here.
 export function gweiRecordStore(nameNode: Namehash): GweiRecordStore {
 	return { kind: 'gwei', tokenId: BigInt(nameNode) }
@@ -76,7 +76,7 @@ export function recordOwnerRead(store: GweiRecordStore): RecordReadRequest
 export function recordOwnerRead(store: RecordStore): RecordReadRequest | null
 export function recordOwnerRead(store: RecordStore): RecordReadRequest | null {
 	if (store.kind !== 'gwei') return null
-	return { to: GWEI_NAME_NFT, data: encodeCall(gweiNameNft.ownerOf, store.tokenId), decode: (answer) => decodeResult(gweiNameNft.ownerOf, answer) }
+	return { to: GWEI_NAME_NFT, data: encodeCall(nameNft.ownerOf, store.tokenId), decode: (answer) => decodeResult(nameNft.ownerOf, answer) }
 }
 
 export function recordWriteRequest(store: RecordStore, change: RecordChange): Result<RecordCall, RecordStoreError> {
@@ -100,10 +100,10 @@ export function recordWriteProbes(store: EthRecordStore, fields: readonly Record
 				}
 				break
 			case 'text':
-				if (!probes.has('setText')) probes.set('setText', encodeCall(resolverWrite.setText, { node: nodeBytes, key: field.key, value: '' }))
+				if (!probes.has('setText')) probes.set('setText', encodeCall(publicResolver.setText, { node: nodeBytes, key: field.key, value: '' }))
 				break
 			case 'contenthash':
-				if (!probes.has('setContenthash')) probes.set('setContenthash', encodeCall(resolverWrite.setContenthash, { node: nodeBytes, hash: new Uint8Array() }))
+				if (!probes.has('setContenthash')) probes.set('setContenthash', encodeCall(publicResolver.setContenthash, { node: nodeBytes, hash: new Uint8Array() }))
 				break
 		}
 	}
@@ -115,8 +115,8 @@ function ethReadRequest(node: Namehash, resolver: Address, field: RecordField): 
 	switch (field.kind) {
 		case 'address': {
 			if (field.coinType === COIN_ETH) {
-				const data = encodeCall(resolverRecordRead.addr, nodeBytes)
-				return { to: resolver, data, decode: (answer) => addressRecordValue(decodeResult(resolverRecordRead.addr, answer)) }
+				const data = encodeCall(publicResolver.addr, nodeBytes)
+				return { to: resolver, data, decode: (answer) => addressRecordValue(decodeResult(publicResolver.addr, answer)) }
 			}
 			const coinType = field.coinType
 			const data = encodeCall(resolverAddrCoin.addr, { node: nodeBytes, coinType })
@@ -124,38 +124,38 @@ function ethReadRequest(node: Namehash, resolver: Address, field: RecordField): 
 		}
 		case 'text': {
 			const key = field.key
-			const data = encodeCall(resolverRecordRead.text, { node: nodeBytes, key })
-			return { to: resolver, data, decode: (answer) => decodeResult(resolverRecordRead.text, answer) }
+			const data = encodeCall(publicResolver.text, { node: nodeBytes, key })
+			return { to: resolver, data, decode: (answer) => decodeResult(publicResolver.text, answer) }
 		}
 		case 'contenthash': {
-			const data = encodeCall(resolverRecordRead.contenthash, nodeBytes)
-			return { to: resolver, data, decode: (answer) => bytesRecordValue(decodeResult(resolverRecordRead.contenthash, answer)) }
+			const data = encodeCall(publicResolver.contenthash, nodeBytes)
+			return { to: resolver, data, decode: (answer) => bytesRecordValue(decodeResult(publicResolver.contenthash, answer)) }
 		}
 	}
 }
 
 // `NameNFT` has no single-argument `addr(uint256)`, so the ETH record is read through the multicoin getter at coin type 60 as well.
-// `resolve(uint256)` is not the read because the fallback is the whole of what it adds; the getter shares that fallback, so its answer is corrected against the token owner here, inside the request, rather than by the caller that performed the owner read (docs/RESEARCH.md, section 13.2).
+// `resolve(uint256)` is not the read because the fallback is the whole of what it adds; the getter shares that fallback, so its answer is corrected against the token owner here, inside the request, rather than by the caller that performed the owner read.
 function gweiReadRequest(tokenId: bigint, field: RecordField, tokenOwner: Address | null): RecordReadRequest {
 	switch (field.kind) {
 		case 'address': {
 			const coinType = field.coinType
-			const data = encodeCall(gweiAddrCoinRead.addr, { id: tokenId, coinType })
-			return { to: GWEI_NAME_NFT, data, decode: (answer) => withoutOwnerFallback(coinType, coinRecordValue(coinType, decodeResult(gweiAddrCoinRead.addr, answer)), tokenOwner) }
+			const data = encodeCall(nameNft.addr, { id: tokenId, coinType })
+			return { to: GWEI_NAME_NFT, data, decode: (answer) => withoutOwnerFallback(coinType, coinRecordValue(coinType, decodeResult(nameNft.addr, answer)), tokenOwner) }
 		}
 		case 'text': {
 			const key = field.key
-			const data = encodeCall(gweiRecordRead.text, { id: tokenId, key })
-			return { to: GWEI_NAME_NFT, data, decode: (answer) => decodeResult(gweiRecordRead.text, answer) }
+			const data = encodeCall(nameNft.text, { id: tokenId, key })
+			return { to: GWEI_NAME_NFT, data, decode: (answer) => decodeResult(nameNft.text, answer) }
 		}
 		case 'contenthash': {
-			const data = encodeCall(gweiRecordRead.contenthash, tokenId)
-			return { to: GWEI_NAME_NFT, data, decode: (answer) => bytesRecordValue(decodeResult(gweiRecordRead.contenthash, answer)) }
+			const data = encodeCall(nameNft.contenthash, tokenId)
+			return { to: GWEI_NAME_NFT, data, decode: (answer) => bytesRecordValue(decodeResult(nameNft.contenthash, answer)) }
 		}
 	}
 }
 
-// `NameNFT`'s multicoin ETH getter answers the token owner when no ETH address record is set, so an answer equal to the owner cannot be told from an unset record (docs/RESEARCH.md, section 13.2).
+// `NameNFT`'s multicoin ETH getter answers the token owner when no ETH address record is set, so an answer equal to the owner cannot be told from an unset record.
 // Reading it as unset is safe: an owner who stored their own address reads back the same address the fallback answers, so writing that value back changes nothing, while a value that differs from the owner is the record's own.
 // The correction belongs to the `.gwei` ETH row alone: the resolver's `addr(bytes32)` has no fallback, and no other coin has one either.
 function withoutOwnerFallback(coinType: bigint, value: string, tokenOwner: Address | null): string {
@@ -179,11 +179,11 @@ function ethWriteRequest(node: Namehash, resolver: Address, change: RecordChange
 			return { ok: true, value: { to: resolver, data: encodeCall(resolverSetAddrCoin.setAddr, { node: nodeBytes, coinType, addressBytes: addressBytes.value }) } }
 		}
 		case 'text':
-			return { ok: true, value: { to: resolver, data: encodeCall(resolverWrite.setText, { node: nodeBytes, key: change.field.key, value: change.value }) } }
+			return { ok: true, value: { to: resolver, data: encodeCall(publicResolver.setText, { node: nodeBytes, key: change.field.key, value: change.value }) } }
 		case 'contenthash': {
 			const hash = hexBytesArgument(change.value, CONTENT_HASH_BYTES_TEXT)
 			if (!hash.ok) return hash
-			return { ok: true, value: { to: resolver, data: encodeCall(resolverWrite.setContenthash, { node: nodeBytes, hash: hash.value }) } }
+			return { ok: true, value: { to: resolver, data: encodeCall(publicResolver.setContenthash, { node: nodeBytes, hash: hash.value }) } }
 		}
 	}
 }
@@ -194,19 +194,19 @@ function gweiWriteRequest(tokenId: bigint, change: RecordChange): Result<RecordC
 			if (change.field.coinType === COIN_ETH) {
 				const address = ethAddressArgument(change.value)
 				if (!address.ok) return address
-				return { ok: true, value: { to: GWEI_NAME_NFT, data: encodeCall(gweiRecordWrite.setAddr, { id: tokenId, address: address.value }) } }
+				return { ok: true, value: { to: GWEI_NAME_NFT, data: encodeCall(nameNft.setAddr, { id: tokenId, address: address.value }) } }
 			}
 			const coinType = change.field.coinType
 			const addressBytes = coinAddressArgument(coinType, change.value)
 			if (!addressBytes.ok) return addressBytes
-			return { ok: true, value: { to: GWEI_NAME_NFT, data: encodeCall(gweiAddrCoinWrite.setAddrForCoin, { id: tokenId, coinType, addressBytes: addressBytes.value }) } }
+			return { ok: true, value: { to: GWEI_NAME_NFT, data: encodeCall(nameNft.setAddrForCoin, { id: tokenId, coinType, addressBytes: addressBytes.value }) } }
 		}
 		case 'text':
-			return { ok: true, value: { to: GWEI_NAME_NFT, data: encodeCall(gweiRecordWrite.setText, { id: tokenId, key: change.field.key, value: change.value }) } }
+			return { ok: true, value: { to: GWEI_NAME_NFT, data: encodeCall(nameNft.setText, { id: tokenId, key: change.field.key, value: change.value }) } }
 		case 'contenthash': {
 			const hash = hexBytesArgument(change.value, CONTENT_HASH_BYTES_TEXT)
 			if (!hash.ok) return hash
-			return { ok: true, value: { to: GWEI_NAME_NFT, data: encodeCall(gweiRecordWrite.setContenthash, { id: tokenId, hash: hash.value }) } }
+			return { ok: true, value: { to: GWEI_NAME_NFT, data: encodeCall(nameNft.setContenthash, { id: tokenId, hash: hash.value }) } }
 		}
 	}
 }

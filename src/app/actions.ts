@@ -21,8 +21,8 @@ import type { GweiRenewalTerms, TxStep, TxStepRole } from '../tx/build.js'
 import { createTxExecutor } from '../wallet/executor.js'
 import type { TxExecutorPorts, TxOutcome } from '../wallet/executor.js'
 import type { ProviderPortsInput } from '../wallet/provider-ports.js'
-import { addressStepStore, awaitingOf, clearedConnectedName, clearedPrimaryRead, clearedRecordsForm, clearedRecordsRead, clearedRenewalRead, createTxEpochProbe, entryNamesSubject, entrySubmit, filledNameEntry, flowStarted, freshStepRefusal, gweiRenewalDecision, isEveryTabUnread, isSendInFlight, isWalletReadable, primaryClearOffered, primaryStepDecision, recordEntriesWithDrafts, recordsDraftBlocksSave, RECORDS_REREAD_LABEL, renewalDecision, renewalPlanError, renewalStepDecision, showsTabArea, submittedStepsOf, TAB_ORDER, walletForAccounts } from './state.js'
-import type { ConnectedNameRead, LoadedRecordsRead, PrimaryRead, PrimaryRefusal, RenewalAnswer, RenewalRead, RenewalState, SentSteps, State, TabName, TxFlow, TxState, TxSupersedeCause, WalletState } from './state.js'
+import { addressStepStore, awaitingOf, clearedConnectedName, clearedPrimaryRead, clearedRecordsForm, clearedRecordsRead, clearedRenewalRead, createTxEpochProbe, entrySubmit, flowStarted, freshStepRefusal, gweiRenewalDecision, isSendInFlight, isWalletReadable, primaryClearOffered, primaryStepDecision, recordEntriesWithDrafts, recordsDraftBlocksSave, RECORDS_REREAD_LABEL, renewalDecision, renewalPlanError, renewalStepDecision, showsTabArea, submittedStepsOf, TAB_ORDER, walletForAccounts } from './state.js'
+import type { ConnectedNameRead, LoadedRecordsRead, PrimaryRead, PrimaryRefusal, RecordsState, RenewalAnswer, RenewalRead, RenewalState, SentSteps, State, TabName, TxFlow, TxState, TxSupersedeCause, WalletState } from './state.js'
 
 export type ActionDeps = {
 	readonly createChainClient: (provider: InjectedProvider) => ChainClient
@@ -177,10 +177,13 @@ type RecordsWriteProps = {
 	readonly steps: readonly TxStep[]
 }
 
-// The epoch alone is enough: the queue this advances is the one the flow started with, and a payload that named a record could name one the store has already moved past.
-type RecordsRecordSavedPayload = {
-	readonly epoch: number
+// Which of the two adders a press came from: the kind is the error field a refusal names, so one action answers both adders and each refusal lands beside the input it is about.
+type RecordsCustomFieldAddedPayload = {
+	readonly kind: RecordAdderKind
 }
+
+// The two record kinds the form cannot list, each with the draft its own field holds: the adders' inputs carry the kind as their `name`, and the one adder action adds whichever kind its click named.
+export type RecordAdderKind = 'customText' | 'customCoin'
 
 type RecordsFlowAbortedPayload = {
 	readonly epoch: number
@@ -274,7 +277,7 @@ type PrimaryWriteSettledPayload = {
 	readonly outcome: TxOutcome
 }
 
-// Where the account's own name was read: a connect may fill the name box and start the read that populates the tabs, while the refresh after a primary write only moves the bar's line, because the box and the tabs belong to the name the reader is working on.
+// Where the account's own name was read: a connect starts a lookup with no answer behind it, while the refresh after a primary write keeps the name the bar already states, because that answer is still a fact about the same account.
 type ConnectedNameOrigin = 'connect' | 'refresh'
 
 // The account's own reverse name needs no target and no name in hand: the wallet whose reverse records are read is the whole of what it is asked.
@@ -287,7 +290,6 @@ type ConnectedNameReadProps = {
 
 type ConnectedNameReadLoadedPayload = {
 	readonly epoch: number
-	readonly origin: ConnectedNameOrigin
 	readonly name: string | null
 }
 
@@ -382,7 +384,7 @@ export function createActions(deps: ActionDeps) {
 	const walletMoved = (state: State, wallet: WalletState, cause: TxSupersedeCause): Dispatchable<State> => keepingFocus(state, chainReadStarts(supersedeTx({
 		...state,
 		wallet,
-		nameEntry: currentAccount(state.wallet) === null ? state.nameEntry : { draft: '', error: null, filled: null, submitted: null },
+		nameEntry: currentAccount(state.wallet) === null ? state.nameEntry : { draft: '', error: null, submitted: null },
 		renewal: clearedRenewalRead(state.renewal, state.tx),
 		primary: clearedPrimaryRead(state.primary),
 		connectedName: clearedConnectedName(state.connectedName),
@@ -495,11 +497,11 @@ export function createActions(deps: ActionDeps) {
 		}
 		return { client, pinned: round.value.client, blockNumber: round.value.block.blockNumber }
 	}
-	// One figure a runner cannot do without: a read that fails ends the flow through the caller's own abort, in the read's sentence or the one the caller writes for it.
-	const readOrAbort = async <TValue>(read: () => Promise<Result<TValue, AppError>>, failed: (error: AppError) => void, describeFailure?: (error: AppError) => AppError): Promise<TValue | null> => {
+	// One figure a runner cannot do without: a read that fails ends the flow through the caller's own abort, in the read's own sentence.
+	const readOrAbort = async <TValue>(read: () => Promise<Result<TValue, AppError>>, failed: (error: AppError) => void): Promise<TValue | null> => {
 		const result = await read()
 		if (result.ok) return result.value
-		failed(describeFailure === undefined ? result.error : describeFailure(result.error))
+		failed(result.error)
 		return null
 	}
 	// The figures one renewal read answers with, whichever system the name belongs to: the status read first, then the balance or the allowance the price is judged against, both at the round's block.
@@ -511,7 +513,7 @@ export function createActions(deps: ActionDeps) {
 			if (balance === null) return null
 			return { kind: 'gwei', info, balanceWei: balance.balanceWei }
 		}
-		// The migration check runs before the ENSv1 figures, so a name ENSv2 holds is refused in one sentence instead of being priced as an ENSv1 name this app cannot renew.
+		// The migration check runs before the ENSv1 figures, so a name ENSv2 holds is refused with one message instead of being priced as an ENSv1 name this app cannot renew.
 		const migrated = await ensV2MigrationRefusal(props.name, round.pinned)
 		if (migrated !== null) {
 			failed(migrated)
@@ -640,7 +642,7 @@ export function createActions(deps: ActionDeps) {
 		dispatch(renewalSettled, { epoch: props.epoch, flow: 'eth', outcome, unreportedStep: unreportedStepOf(outcome, roles) })
 	}
 	// The `.eth` money path plans one `renew` from the price the panel printed and reads the wallet's USDC snapshot immediately before signing.
-	// The price is not read again: the contract takes no amount argument and prices the renewal itself at execution from a fixed USD price list held by a price oracle (docs/RESEARCH.md, section 12).
+	// The price is not read again: the contract takes no amount argument and prices the renewal itself at execution from a fixed USD price list held by a price oracle.
 	// No approval is planned here in any state: the allowance this step spends is the one the page listed as its first step, and a price that rises between the quote and execution makes the renewal revert rather than approving a larger figure.
 	const runEthRenewal: Effecter<State, EthRenewalProps> = async (dispatch, props) => {
 		const failed = (error: AppError) => dispatch(renewalAborted, { epoch: props.epoch, flow: 'eth', readEpoch: props.readEpoch, error, freshAnswer: null })
@@ -667,7 +669,7 @@ export function createActions(deps: ActionDeps) {
 		dispatch(renewalSettled, { epoch: props.epoch, flow: 'eth', outcome, unreportedStep: unreportedStepOf(outcome, roles) })
 	}
 	// One abort answers for both systems: a flow the store has already superseded is released, and the figures it read for itself are installed only under the read epoch they were read for.
-	// That read slice belongs to `renewal.epoch`, not to the flow's: a read the panel started while this flow ran is about another period, and it is defence in depth now that every read starter refuses while a flow holds the send slot.
+	// That read slice belongs to `renewal.epoch`, not to the flow's: a read the panel started while this flow ran is about another period, and it is defence in depth given that every read starter refuses while a flow holds the send slot.
 	const renewalAborted = (state: State, payload: RenewalAbortedPayload): State => {
 		if (payload.epoch !== state.tx.epoch) return releaseStoppedFlow(state, payload.flow, payload.epoch)
 		const fresh = payload.freshAnswer
@@ -737,67 +739,51 @@ export function createActions(deps: ActionDeps) {
 			],
 		]
 	}
-	// The store is decided by the name's own system: a `.eth` name answers at the resolver `Registry.resolver(node)` reports for its node, never at a hardcoded address and never at the `.eth` TLD's resolver (docs/RESEARCH.md, section 4.5), and a `.gwei` name answers at `NameNFT`, which holds its own records and needs no lookup.
+	// The store is decided by the name's own system: a `.eth` name answers at the resolver `Registry.resolver(node)` reports for its node, never at a hardcoded address and never at the `.eth` TLD's resolver, and a `.gwei` name answers at `NameNFT`, which holds its own records and needs no lookup.
 	// The permission is the store's own answer — a dry run of the real setter for `.eth`, and the token's holder and expiry for `.gwei` — so a wrapped name works with no extra transaction and an approved-but-not-owner account is not mistaken for a writer.
 	const runRecordsRead: Effecter<State, RecordsReadProps> = async (dispatch, props) => {
+		const failed = (error: AppError) => dispatch(recordsReadFailed, { epoch: props.epoch, error })
 		const client = deps.createChainClient(props.provider)
-		const round = await readRound(client)
-		if (!round.ok) {
-			dispatch(recordsReadFailed, { epoch: props.epoch, error: round.error })
-			return
-		}
+		const round = await readOrAbort(() => readRound(client), failed)
+		if (round === null) return
 		// The node is derived from the name ENSIP-15 normalized before this read started and never from the string that arrived, because two spellings of one name hash to two nodes.
 		const node = namehash(props.name)
-		const blockNumber = round.value.block.blockNumber
+		const blockNumber = round.block.blockNumber
 		// `NameNFT` is its own record store, so a `.gwei` name takes the store its token id makes and reads neither a resolver, a registry owner, nor an inherited resolver: that system has no registry to ask.
 		if (props.tld === TLD_GWEI) {
 			const store = gweiRecordStore(node)
-			const values = await readRecords(store, round.value.client, props.customFields)
-			if (!values.ok) {
-				dispatch(recordsReadFailed, { epoch: props.epoch, error: values.error })
-				return
-			}
-			const permission = await readWritePermission(store, props.wallet, values.value.values.map((read) => read.field), round.value.client)
-			if (!permission.ok) {
-				dispatch(recordsReadFailed, { epoch: props.epoch, error: permission.error })
-				return
-			}
-			dispatch(recordsReadLoaded, { status: 'loaded', epoch: props.epoch, system: 'gwei', blockNumber, permission: permission.value, values: values.value.values })
+			const values = await readOrAbort(() => readRecords(store, round.client, props.customFields), failed)
+			if (values === null) return
+			const permission = await readOrAbort(() => readWritePermission(store, props.wallet, values.values.map((read) => read.field), round.client), failed)
+			if (permission === null) return
+			dispatch(recordsReadLoaded, { status: 'loaded', epoch: props.epoch, system: 'gwei', blockNumber, permission, values: values.values })
 			return
 		}
 		// A `.eth` name ENSv2 holds is refused before its records are read, so no record of a migrated name is shown as though ENSv1 still answered for it.
-		const migrated = await ensV2MigrationRefusal(props.name, round.value.client)
+		const migrated = await ensV2MigrationRefusal(props.name, round.client)
 		if (migrated !== null) {
-			dispatch(recordsReadFailed, { epoch: props.epoch, error: migrated })
+			failed(migrated)
 			return
 		}
-		const resolver = await readResolver(node, round.value.client)
+		// `readResolver` answers `null` for a name with no resolver of its own, which is a plain answer rather than a failed read, so it is checked here: `readOrAbort` reports a failure as `null`, and the two would be the same value.
+		const resolver = await readResolver(node, round.client)
 		if (!resolver.ok) {
-			dispatch(recordsReadFailed, { epoch: props.epoch, error: resolver.error })
+			failed(resolver.error)
 			return
 		}
 		// One store for the values, the permission and the save: one resolver lookup, decided here by the read layer, so the panel's permission and its values cannot belong to two resolvers.
 		const store = resolver.value === null ? null : ethRecordStore(node, resolver.value)
-		const snapshot = await readRecords(store, round.value.client, props.customFields)
-		if (!snapshot.ok) {
-			dispatch(recordsReadFailed, { epoch: props.epoch, error: snapshot.error })
-			return
-		}
+		const snapshot = await readOrAbort(() => readRecords(store, round.client, props.customFields), failed)
+		if (snapshot === null) return
 		// The ownership is read in the same round as the permission, and it is the one channel the panel's `.eth` refusal reads the holder from: the dry run answers whether this account may write and names no account, so the holder the sentence needs is this answer and never a second copy of it.
-		const ownership = await readNodeOwnership(node, round.value.client)
-		if (!ownership.ok) {
-			dispatch(recordsReadFailed, { epoch: props.epoch, error: ownership.error })
-			return
-		}
-		const permission = await readWritePermission(store, props.wallet, snapshot.value.values.map((read) => read.field), round.value.client)
-		if (!permission.ok) {
-			dispatch(recordsReadFailed, { epoch: props.epoch, error: permission.error })
-			return
-		}
+		const ownership = await readOrAbort(() => readNodeOwnership(node, round.client), failed)
+		if (ownership === null) return
+		const permission = await readOrAbort(() => readWritePermission(store, props.wallet, snapshot.values.map((read) => read.field), round.client), failed)
+		if (permission === null) return
 		// A subname with no resolver of its own may still resolve through an ancestor's resolver.
-		const inherited: Result<InheritedResolver | null, AppError> = store === null ? await readInheritedResolver(props.name, round.value.client) : { ok: true, value: null }
+		const inherited: Result<InheritedResolver | null, AppError> = store === null ? await readInheritedResolver(props.name, round.client) : { ok: true, value: null }
 		if (!inherited.ok) {
-			dispatch(recordsReadFailed, { epoch: props.epoch, error: inherited.error })
+			failed(inherited.error)
 			return
 		}
 		dispatch(recordsReadLoaded, {
@@ -806,10 +792,10 @@ export function createActions(deps: ActionDeps) {
 			system: 'eth',
 			blockNumber,
 			node,
-			permission: permission.value,
-			ownership: ownership.value,
+			permission,
+			ownership,
 			inheritedResolver: inherited.value,
-			values: snapshot.value.values,
+			values: snapshot.values,
 		})
 	}
 	const recordsReadLoaded = (state: State, payload: RecordsReadLoadedPayload): State => {
@@ -831,45 +817,23 @@ export function createActions(deps: ActionDeps) {
 		const drafts = { ...state.records.drafts, [recordFieldKey(field)]: target.value }
 		return { ...state, records: { ...state.records, drafts, draftError: null, notice: null } }
 	}
-	const recordsCustomTextKeyChanged = (state: State, payload: Event): State => {
-		const value = readInputValue(payload)
-		if (value === null) return state
-		return { ...state, records: { ...state.records, customTextKeyDraft: value, draftError: null, notice: null } }
+	// One changed handler for both adder inputs: the kind travels in the input's `name` attribute, which is the same way the rows carry theirs.
+	const recordsCustomFieldChanged = (state: State, payload: Event): State => {
+		const target = readInputTarget(payload)
+		if (target === null || !isAdderKind(target.name)) return state
+		return { ...state, records: { ...state.records, [ADDER_DRAFTS[target.name]]: target.value, draftError: null, notice: null } }
 	}
-	const recordsCustomCoinTypeChanged = (state: State, payload: Event): State => {
-		const value = readInputValue(payload)
-		if (value === null) return state
-		return { ...state, records: { ...state.records, customCoinTypeDraft: value, draftError: null, notice: null } }
-	}
-	const recordsCustomTextAdded = (state: State): Dispatchable<State> => {
+	// One adder action for both record kinds the form cannot list: the click carries the kind, and both add the field to the form and start the read that answers the new row from the chain.
+	const recordsCustomFieldAdded = (state: State, payload: RecordsCustomFieldAddedPayload): Dispatchable<State> => {
 		if (isSendInFlight(state.tx)) return state
-		const key = state.records.customTextKeyDraft.trim()
-		if (key.length === 0) {
-			return recordsError(state, { kind: 'input', field: 'customText', message: 'Type a text record key, such as com.discord.' })
-		}
+		const field = customFieldOf(state.records, payload.kind)
+		if (!field.ok) return recordsError(state, { kind: 'input', field: payload.kind, message: field.error })
+		// Adding a field re-reads the records, so an adder whose read has not landed yet plans nothing against it.
 		if (state.records.read.status !== 'loaded') return state
-		const field: RecordField = { kind: 'text', key }
-		if (hasRecordField(recordEntriesWithDrafts(state.records), field)) {
-			return recordsError(state, { kind: 'input', field: 'customText', message: DUPLICATE_RECORD_ROW_TEXT })
+		if (hasRecordField(recordEntriesWithDrafts(state.records), field.value)) {
+			return recordsError(state, { kind: 'input', field: payload.kind, message: DUPLICATE_RECORD_ROW_TEXT })
 		}
-		return recordsReadStarted({
-			...state,
-			records: { ...state.records, customFields: [...state.records.customFields, field], customTextKeyDraft: '', draftError: null, notice: null },
-		})
-	}
-	const recordsCustomCoinAdded = (state: State): Dispatchable<State> => {
-		if (isSendInFlight(state.tx)) return state
-		const coinType = parseCoinType(state.records.customCoinTypeDraft)
-		if (!coinType.ok) return recordsError(state, { kind: 'input', field: 'customCoin', message: coinType.error.message })
-		if (state.records.read.status !== 'loaded') return state
-		const field: RecordField = { kind: 'address', coinType: coinType.value }
-		if (hasRecordField(recordEntriesWithDrafts(state.records), field)) {
-			return recordsError(state, { kind: 'input', field: 'customCoin', message: DUPLICATE_RECORD_ROW_TEXT })
-		}
-		return recordsReadStarted({
-			...state,
-			records: { ...state.records, customFields: [...state.records.customFields, field], customCoinTypeDraft: '', draftError: null, notice: null },
-		})
+		return recordsReadStarted({ ...state, records: customFieldDrafted(state.records, payload.kind, field.value) })
 	}
 	const recordsSaveSubmitted = (state: State): Dispatchable<State> => {
 		const send = sendContext(state)
@@ -893,10 +857,10 @@ export function createActions(deps: ActionDeps) {
 		const plan = planRecordsWrite({ store, changes: changes.value })
 		if (!plan.ok) return recordsError(state, { kind: 'input', field: plan.error.field, message: plan.error.message })
 		const epoch = state.tx.epoch + 1
-		// One queue entry per write, in the plan's own order: the record the status line names and the transaction it is signed against come from the plan's one list.
+		// One transaction per write, in the plan's own order: the steps the queue sends and the plan's one list are the same list.
 		const writes = plan.value.writes
 		return [
-			{ ...flowStarted(state, 'records', epoch), records: { ...state.records, draftError: null, notice: null, saveOrder: writes.map((write) => write.key) } },
+			{ ...flowStarted(state, 'records', epoch), records: { ...state.records, draftError: null, notice: null } },
 			[
 				runRecordsWrite,
 				{
@@ -929,21 +893,14 @@ export function createActions(deps: ActionDeps) {
 				return
 			}
 			hashes.push(...outcome.hashes)
-			// The record leaves the queue on its confirmation, not on its send, so the status line names the record whose transaction is in flight rather than the one that just finished.
-			dispatch(recordsRecordSaved, { epoch: props.epoch })
 		}
 		dispatch(recordsWriteSettled, { epoch: props.epoch, outcome: { status: 'confirmed', hashes } })
 	}
 	// A records flow stopped before it sent anything has no transaction to report: the reason belongs to the panel's own error channel, which is where the rows it is about are rendered.
-	// That channel is inside the Records tab, so an abort landing while the reader is on another tab is reported there and nowhere else: `tx` returns to `idle`, which the cross-tab notice answers with no sentence, and a flow that sent nothing has no transaction for that notice to announce.
+	// That channel is inside the Records tab, so an abort landing while the reader is on another tab is reported there and nowhere else: `tx` returns to `idle`, and a flow that sent nothing has no transaction for any panel to report.
 	const recordsWriteAborted = (state: State, payload: RecordsFlowAbortedPayload): State => {
 		if (payload.epoch !== state.tx.epoch) return releaseStoppedFlow(state, 'records', payload.epoch)
 		return { ...state, records: { ...state.records, draftError: payload.error, notice: null }, tx: { status: 'idle', epoch: payload.epoch, flow: 'records' } }
-	}
-	const recordsRecordSaved = (state: State, payload: RecordsRecordSavedPayload): State => {
-		if (payload.epoch !== state.tx.epoch) return state
-		if (state.records.saveOrder.length === 0) return state
-		return { ...state, records: { ...state.records, saveOrder: state.records.saveOrder.slice(1) } }
 	}
 	const recordsWriteSettled = (state: State, payload: RecordsWriteSettledPayload): Dispatchable<State> => {
 		const next = settleFlow(state, 'records', payload.epoch, payload.outcome, null)
@@ -1007,24 +964,12 @@ export function createActions(deps: ActionDeps) {
 			dispatch(connectedNameReadFailed, { epoch: props.epoch, origin: props.origin })
 		})
 		if (names === null) return
-		dispatch(connectedNameReadLoaded, { epoch: props.epoch, origin: props.origin, name: connectedPrimaryName(names.gwei, names.eth) })
+		dispatch(connectedNameReadLoaded, { epoch: props.epoch, name: connectedPrimaryName(names.gwei, names.eth) })
 	}
-	// The answer is installed first, because the bar states the account whatever the fill does; the fill and the read it starts are the connect origin's alone.
-	// The box takes only a name `entrySubmit` reads: a reverse record naming a third system or a subname is stated by the bar and never written into the box, because a submit of it would raise a sentence the reader did not ask for and has nothing to act on.
-	// A send in flight withholds the fill here rather than leaving it to the submit: the fill's argument already carries the filled box, so a refusal raised inside `nameSubmitted` would still have written it. The gate asks the same `isSendInFlight` the submit asks for its own press, and it is asked here because it cannot be delegated.
-	// Whether the fill writes anything is `filledNameEntry`'s own one rule, answered as a value: the box already holding this name is that rule's no-op, never an object identity a later edit could break.
-	// That no-op is not the end of the answer: a box already holding this name by the page's own comparison that no tab has read is the reader's own text typed before connecting, so a draft of `Alice.ETH` is the name `alice.eth` and not a second one, the submit starts the shared read, writes nothing to the box and raises no sentence, and the tab area appears with those reads while the bar states the name.
-	const connectedNameReadLoaded = (state: State, payload: ConnectedNameReadLoadedPayload): Dispatchable<State> => {
+	// The answer is installed and nothing else: the bar states the account's own reverse name, and the name box holds what the reader typed, so a lookup that resolves a name moves neither the box nor the three tabs.
+	const connectedNameReadLoaded = (state: State, payload: ConnectedNameReadLoadedPayload): State => {
 		if (payload.epoch !== state.connectedName.epoch) return state
-		const answered: State = { ...state, connectedName: { ...state.connectedName, read: { status: 'answered', name: payload.name } } }
-		if (payload.origin !== 'connect' || payload.name === null) return answered
-		const readable = entrySubmit(payload.name)
-		if (readable.status !== 'reads') return answered
-		if (isSendInFlight(state.tx)) return answered
-		const filled = filledNameEntry(answered.nameEntry, readable.name)
-		if (filled !== null) return nameSubmitted({ ...answered, nameEntry: filled })
-		if (entryNamesSubject(answered, readable.name) && isEveryTabUnread(answered)) return nameSubmitted(answered)
-		return answered
+		return { ...state, connectedName: { ...state.connectedName, read: { status: 'answered', name: payload.name } } }
 	}
 	// A failed lookup is recorded rather than dropped: the bar answers it with the whole address, which is a fact about the account rather than a sentence about a convenience read the reader never asked for.
 	// A failed refresh is the exception, because it asked the same account again: the answer already on screen is a fact about that account and a lookup that failed says nothing about it, so the line keeps the name it states until a new answer lands.
@@ -1067,7 +1012,7 @@ export function createActions(deps: ActionDeps) {
 		const displayed = change.kind === 'clear' || change.target.system === 'gwei' ? read.gwei : read.eth
 		const epoch = state.tx.epoch + 1
 		return [
-			{ ...flowStarted(state, 'primary', epoch), primary: { ...state.primary, error: null, lastChange: change.kind, running: change.kind } },
+			{ ...flowStarted(state, 'primary', epoch), primary: { ...state.primary, error: null, lastChange: change.kind } },
 			[runPrimaryWrite, { epoch, wallet: send.account, provider: send.provider, change, displayed }],
 		]
 	}
@@ -1123,24 +1068,18 @@ export function createActions(deps: ActionDeps) {
 		await send(steps)
 	}
 	// A write stopped before it sent anything has no transaction to report, so its reason belongs to the panel's own error channel, which is where the name it is about is rendered.
-	// As with the record flows, that channel is inside the Reverse tab: an abort landing while the reader is on another tab is reported there and nowhere else, because `tx` returns to `idle` and a flow that sent nothing has nothing for the cross-tab notice to announce.
+	// As with the record flows, that channel is inside the Reverse tab: an abort landing while the reader is on another tab is reported there and nowhere else, because `tx` returns to `idle` and a flow that sent nothing has no transaction for any panel to report.
 	const primaryWriteAborted = (state: State, payload: PrimaryWriteAbortedPayload): State => {
-		if (payload.epoch !== state.tx.epoch) {
-			const released = releaseStoppedFlow(state, 'primary', payload.epoch)
-			// The slot is freed and the write it was holding is over, so the busy label goes with it: every reader already guards on the slot, and the field must not need that guard to be true.
-			return released === state ? state : { ...released, primary: { ...released.primary, running: null } }
-		}
-		return { ...state, primary: { ...state.primary, error: payload.error, running: null }, tx: { status: 'idle', epoch: payload.epoch, flow: 'primary' } }
+		if (payload.epoch !== state.tx.epoch) return releaseStoppedFlow(state, 'primary', payload.epoch)
+		return { ...state, primary: { ...state.primary, error: payload.error }, tx: { status: 'idle', epoch: payload.epoch, flow: 'primary' } }
 	}
 	const primaryWriteSettled = (state: State, payload: PrimaryWriteSettledPayload): Dispatchable<State> => {
 		const settled = settleFlow(state, 'primary', payload.epoch, payload.outcome, null)
 		if (settled === null) return state
-		// The write is over, so no control may still say it is running; `lastChange` stays, because the settlement's own sentence names the write that landed.
-		const next: State = { ...settled, primary: { ...settled.primary, running: null } }
-		if (!mayHaveMovedChain(payload.outcome)) return next
-		// The write may have moved the account's reverse record, so the bar's line is read again beside the tab's own re-read; its origin keeps it off the name box and off the three tabs, whose subject is the name the reader is working on.
-		const target = primaryTargetShown(next.primary.read)
-		return chainReadStarts(next, [
+		if (!mayHaveMovedChain(payload.outcome)) return settled
+		// The write may have moved the account's reverse record, so the bar's line is read again beside the tab's own re-read; its refresh origin keeps the name already on the bar while that read runs and when it fails, until a new answer lands.
+		const target = primaryTargetShown(settled.primary.read)
+		return chainReadStarts(settled, [
 			(started) => primaryReadStart(started, target),
 			(started) => connectedNameReadStarted(started, 'refresh'),
 		])
@@ -1153,7 +1092,7 @@ export function createActions(deps: ActionDeps) {
 		return recordsReadStarted(state)
 	}
 	// One name entry above the tabs, so one submit is what starts every tab's read: the name is validated once, stored in each tab's slice, and each start below moves that tab's epoch, so an answer to the round before is dropped rather than installed.
-	// Whether this submit reads the name at all, and which sentence it raises when it does not, is `entrySubmit`'s one answer: the connect-time fill asks the same function, so a refusal added here cannot leave a fill writing a name whose submit would announce it.
+	// Whether this submit reads the name at all, and which sentence it raises when it does not, is `entrySubmit`'s one answer.
 	// The entry's draft is written by `nameChanged` alone, so the name stays in the field after the submit.
 	const nameSubmitted = (state: State): Dispatchable<State> => {
 		if (isSendInFlight(state.tx)) return state
@@ -1236,12 +1175,9 @@ export function createActions(deps: ActionDeps) {
 		recordsReadLoaded,
 		recordsReadFailed,
 		recordsValueChanged,
-		recordsCustomTextKeyChanged,
-		recordsCustomCoinTypeChanged,
-		recordsCustomTextAdded,
-		recordsCustomCoinAdded,
+		recordsCustomFieldChanged,
+		recordsCustomFieldAdded,
 		recordsSaveSubmitted,
-		recordsRecordSaved,
 		recordsWriteAborted,
 		recordsWriteSettled,
 		primaryReadLoaded,
@@ -1538,6 +1474,32 @@ function renewalNameRefusalCleared(renewal: RenewalState): RenewalState {
 function primaryTargetShown(read: PrimaryRead): PrimaryTargetRequest | null {
 	if (read.status !== 'loaded' || read.target === null) return null
 	return { system: read.target.system, name: read.target.name }
+}
+
+// The draft field each adder's input writes, keyed by the kind: one table, so a kind added to the union names its field here and its input changes reach the state instead of falling through a chain of comparisons.
+const ADDER_DRAFTS = {
+	customText: 'customTextKeyDraft',
+	customCoin: 'customCoinTypeDraft',
+} as const satisfies Record<RecordAdderKind, keyof RecordsState>
+
+function isAdderKind(name: string): name is RecordAdderKind {
+	return Object.hasOwn(ADDER_DRAFTS, name)
+}
+
+// The record one adder adds, from the draft its own field holds: an empty text key and a coin type the parser refuses are the two refusals, and each states what to type.
+function customFieldOf(records: RecordsState, kind: RecordAdderKind): Result<RecordField, string> {
+	const draft = records[ADDER_DRAFTS[kind]]
+	if (kind === 'customCoin') {
+		const coinType = parseCoinType(draft)
+		return coinType.ok ? { ok: true, value: { kind: 'address', coinType: coinType.value } } : { ok: false, error: coinType.error.message }
+	}
+	const key = draft.trim()
+	return key.length === 0 ? { ok: false, error: 'Type a text record key, such as com.discord.' } : { ok: true, value: { kind: 'text', key } }
+}
+
+// The form with the field added and that adder's own draft emptied, so the row the click added is the only new thing on the panel.
+function customFieldDrafted(records: RecordsState, kind: RecordAdderKind, field: RecordField): RecordsState {
+	return { ...records, customFields: [...records.customFields, field], [ADDER_DRAFTS[kind]]: '', draftError: null, notice: null }
 }
 
 function hasRecordField(entries: readonly RecordEntry[], field: RecordField): boolean {

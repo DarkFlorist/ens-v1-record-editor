@@ -19,9 +19,9 @@ const WALLET: Address = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'
 const OWNER: Address = '0xd8da6bf26964af9d7eed9e03e53415d37aa96045'
 const RESOLVER: Address = '0x231b0ee14048e9dccd1d247744d114a4eb5e8e63'
 const BLOCK_NUMBER = 26_428_172n
-// The sentence the read layer words for an `.eth` resolver it cannot drive, written out here because the case builds the `unsupported` answer itself: the sentence is module-private in `src/ens/reads.ts` and reaches a renderer only on `AppError.what`.
+// The sentence the read layer words for an `.eth` resolver it cannot drive, written out here because the case builds the `unsupported` answer itself.
 const UNKNOWN_RESOLVER = 'Unknown resolver configured.'
-// Every value, sentence and control label these cases read off the page is written out here, so the spec states the copy independently of the view that renders it and an edit to one cannot agree with itself.
+// Every value, sentence and control label these cases read off the page is written out here.
 const ACCOUNT_TEXT = formatAddress(WALLET)
 const LEAD_IN = 'Setting a primary name is a two step process:'
 // Both items open on this one word, so a case reads a control from the item it belongs to rather than by its name.
@@ -30,7 +30,7 @@ const ADDRESS_ITEM = `Point alice.eth at ${ACCOUNT_TEXT}.`
 const REVERSE_ITEM = `Point ${ACCOUNT_TEXT} at alice.eth.`
 const CLEAR = 'Clear the .gwei primary name'
 const CLEAR_SENDING = 'Clearing the .gwei primary name…'
-// What a tab whose read has not answered states: an empty box asks for a name, and a box holding a name nothing has read says so, while a read that answered no name to set refuses the name the box does hold.
+// What a tab whose read has not answered states: an empty box asks for a name.
 const NOT_READ = 'The name in the name box has not been read. Press Read above the tabs.'
 const ASK_FOR_A_NAME = 'Type the name you want your account to show as its primary name.'
 const READ_FAILED = 'The last read of the name failed. Press Read above the tabs to read it again.'
@@ -76,14 +76,13 @@ type StateOptions = {
 	readonly gwei?: PrimaryName
 	readonly tx?: TxState
 	readonly lastChange?: PrimaryState['lastChange']
-	readonly running?: PrimaryState['running']
 	readonly read?: PrimaryState['read']
 	readonly error?: PrimaryState['error']
-	// The box the read was made from, which the panel compares the read's target against: a case that holds another name here states the refusal an edit between read and click earns.
+	// The box the read was made from, which the panel compares the read's target against.
 	readonly draft?: string
 }
 
-// A panel the read has answered, with a connected wallet: the target's forward answer is the only input the two steps differ on, so a case sets that and nothing else.
+// A panel the read has answered, with a connected wallet: the target's forward answer is the only input the two steps differ on.
 function panelState(options: StateOptions = {}): State {
 	const state = createInitialState({ injected: { status: 'available', provider: { request: async () => [], on: () => undefined, removeListener: () => undefined } } })
 	const target = options.target ?? null
@@ -92,7 +91,6 @@ function panelState(options: StateOptions = {}): State {
 		epoch: 1,
 		error: options.error ?? null,
 		lastChange: options.lastChange ?? null,
-		running: options.running ?? null,
 		read: options.read ?? {
 			status: 'loaded',
 			blockNumber: BLOCK_NUMBER,
@@ -104,13 +102,13 @@ function panelState(options: StateOptions = {}): State {
 	return {
 		...state,
 		wallet: { status: 'connected', epoch: 4, account: WALLET, chainId: CHAIN_ID },
-		nameEntry: { draft, error: null, filled: null, submitted: draft === '' ? null : draft },
+		nameEntry: { draft, error: null, submitted: draft === '' ? null : draft },
 		primary,
 		tx: options.tx ?? { status: 'idle', epoch: 3, flow: 'primary' },
 	}
 }
 
-// The sentences a panel states in the channel a role gives them: the two refusal slots are on the page in every state, so a case that reads the role alone would count the empty one beside the sentence.
+// The sentences a panel states in the channel a role gives them.
 function statedTextsWithRole(vnode: VNode<State> | null, role: string): readonly string[] {
 	return textsWithRole(vnode, role).filter((sentence) => sentence !== '')
 }
@@ -125,7 +123,7 @@ function elementsWithClass(vnode: VNode<State> | null, className: string): reado
 	return elementsWhere(vnode, 'class', className)
 }
 
-// The two value lines as a reader hears them, one string per line: the region is the only place they appear, so a case that reads them from anywhere else would not prove they are the region's content.
+// The two value lines as a reader hears them, one string per line.
 function valueLines(vnode: VNode<State> | null): readonly string[] {
 	return elementsWithClass(vnode, 'status__line').map(inlineText)
 }
@@ -136,7 +134,7 @@ function statusRegion(vnode: VNode<State> | null): ElementVNode {
 	return region
 }
 
-// The list's items, so a case reads a control from the item it belongs to: both items' controls carry the same word, and the item is what tells the two steps apart.
+// The list's items, so a case reads a control from the item it belongs to.
 function stepItems(vnode: VNode<State> | null): readonly ElementVNode[] {
 	const list = elementsWithClass(vnode, 'steps')[0]
 	assert.ok(list !== undefined, 'the panel renders the two-step list')
@@ -173,15 +171,14 @@ function listItems(vnode: VNode<State> | null): readonly string[] {
 	return stepItems(vnode).map(inlineText)
 }
 
-// The refusal a panel prints as a status banner, read by the role the docs give a chain read's answer rather than by a class.
+// A panel prints its refusal as a status banner, so this finds it by the `status` role rather than by a class.
 function statusRefusal(vnode: VNode<State> | null): ElementVNode {
 	const refusal = elementsWhere(vnode, 'role', 'status').find((element) => renderedText(element).includes('does not hold'))
 	assert.ok(refusal !== undefined, 'the panel states the refusal as a status banner')
 	return refusal
 }
 
-// The clear's control, which the panel carries in every state: it is disabled until the read answers a `.gwei` name this account shows, so a case reads whether it is offered rather than whether it exists.
-// Its drawn mark is read with it, because the mark states a wait rather than a press and the two labels are the same control's two renderings.
+// The clear's control, which the panel carries in every state.
 function clearButton(vnode: VNode<State> | null): { readonly text: string; readonly disabled: boolean; readonly marks: number } {
 	const control = elementTree(vnode).find((element) => element.tag === 'button' && (renderedText(element) === CLEAR || renderedText(element) === CLEAR_SENDING))
 	assert.ok(control !== undefined, 'the clear control is on the panel')
@@ -196,8 +193,7 @@ function terminalWriteHolds(): readonly TxState[] {
 	]
 }
 
-// The four value forms and no fifth, read from the two lines the panel renders: a name both records agree on is printed bare, a name the box holds forward is incomplete, a name the account shows that does not resolve back is disconnected, and a reverse record that is not set at all is a dash.
-// An answer that names no name of its own prints the box's candidate where the chain already resolves that candidate forward to the account, and the parenthetical alone where it does not, rather than asserting that nothing is set.
+// The four value forms and no fifth, read from the two lines the panel renders.
 test('a value line states the bare name, the two parentheticals and the dash', () => {
 	const bothSystems = panelState({ target: ethTarget(), gwei: { status: 'set', name: 'apple.gwei', system: 'gwei' }, eth: { status: 'set', name: 'apple.eth', system: 'eth' } })
 	assert.deepEqual(valueLines(viewPrimaryName(bothSystems, actions)), ['.gwei primary name: apple.gwei', '.eth primary name: apple.eth'])
@@ -214,7 +210,7 @@ test('a value line states the bare name, the two parentheticals and the dash', (
 	assert.deepEqual(valueLines(viewPrimaryName(panelState({ target: ethTarget(), eth: elsewhere }), actions)), ['.gwei primary name: -', '.eth primary name: bob.eth (disconnected)'])
 })
 
-// The whole body is on the panel from the first render, so the wait is stated inside the elements the answer fills: both lines carry a mark where their value will land, and both steps are on the list with their controls disabled, because a control decided from an answer that has not arrived would state a step the page cannot know.
+// The whole body is on the panel from the first render, so the wait is stated inside the elements the answer fills.
 test('the tab shows the two lines with a spinner each while the read runs, and the two steps disabled', () => {
 	const tree = viewPrimaryName(panelState({ target: ethTarget(), read: { status: 'loading' } }), actions)
 	const region = statusRegion(tree)
@@ -251,7 +247,7 @@ test('both lines land in one region, .gwei first', () => {
 	)
 })
 
-// A name the box holds that the chain already resolves to the account is the state the first step leaves behind, so the line states it as incomplete — and only for the system the box names, because the box supplies the name and it names one system.
+// A name the box holds that the chain already resolves to the account is the state the first step leaves behind.
 test('a name the chain answers forward but the account does not show back is incomplete, and only for its own system', () => {
 	const incomplete = viewPrimaryName(panelState({ target: ethTarget() }), actions)
 	assert.deepEqual(valueLines(incomplete), ['.gwei primary name: -', '.eth primary name: alice.eth (incomplete)'])
@@ -260,8 +256,7 @@ test('a name the chain answers forward but the account does not show back is inc
 	assert.deepEqual(valueLines(gweiOnly), ['.gwei primary name: alice.gwei (incomplete)', '.eth primary name: -'])
 })
 
-// The reverse record holding a name that resolves to another account is the mismatch this tab resolves, so the line states that name as disconnected from the account, whatever name the box holds.
-// Each system's read can answer that reason, so both lines carry the form: a `.gwei` answer is a line of its own rather than a second copy of the `.eth` one.
+// The reverse record holding a name that resolves to another account is the mismatch this tab resolves.
 test('a reverse record that resolves elsewhere states the name as disconnected, in either system', () => {
 	const eth = viewPrimaryName(panelState({ target: ethTarget(), eth: { status: 'unset', reason: 'disconnected', name: 'alice.eth' } }), actions)
 	assert.deepEqual(valueLines(eth), ['.gwei primary name: -', '.eth primary name: alice.eth (disconnected)'])
@@ -270,7 +265,7 @@ test('a reverse record that resolves elsewhere states the name as disconnected, 
 	assert.deepEqual(valueLines(gwei), ['.gwei primary name: alice.gwei (disconnected)', '.eth primary name: -'])
 })
 
-// A record pointing at another account is the one mismatch the reader can act on, and that account is what they change, so it is printed whole above the two items that resolve it.
+// A record pointing at another account is the one mismatch the reader can act on.
 test('a record pointing elsewhere states the account the reader has to change', () => {
 	const tree = viewPrimaryName(panelState({ target: ethTarget({ forward: OWNER }) }), actions)
 
@@ -279,7 +274,7 @@ test('a record pointing elsewhere states the account the reader has to change', 
 	assert.deepEqual(itemControls(tree)[1], { text: STEP_LABEL, disabled: true, marks: 0 })
 })
 
-// The process is a numbered list of the two writes, in the order the flow sends them, and each item opens on the control that sends its write with the sentence that names what the write joins.
+// The process is a numbered list of the two writes, in the order the flow sends them.
 test('the two-step process is a numbered list with one control per item', () => {
 	const tree = viewPrimaryName(panelState({ target: ethTarget({ forward: null }) }), actions)
 	const list = elementsWithClass(tree, 'steps')[0]
@@ -291,10 +286,10 @@ test('the two-step process is a numbered list with one control per item', () => 
 		['li', 'li'],
 	)
 	assert.deepEqual(listItems(tree), [ADDRESS_ITEM, REVERSE_ITEM])
-	// The control opens each item and is the item's only control, and both carry the item's own word: what tells the two steps apart is the item each control sits in.
+	// The control opens each item and is the item's only control.
 	assert.deepEqual(stepItems(tree).map((item) => childElements(item)[0]?.tag), ['button', 'button'])
 	assert.deepEqual(itemControls(tree).map((control) => control.text), [STEP_LABEL, STEP_LABEL])
-	// Each control carries the inline step class and nothing else: it opens its item's sentence rather than standing beside it as a block, so it is not the page's `.button`, and a second class beside it would restate the paint the stylesheet already gives it.
+	// Each control carries the inline step class and nothing else.
 	assert.deepEqual(
 		stepItems(tree).map((item) => attributeOf(controlOf(item), 'class')),
 		['steps__button', 'steps__button'],
@@ -304,8 +299,7 @@ test('the two-step process is a numbered list with one control per item', () => 
 	assert.ok(inlineText(tree).indexOf(LEAD_IN) < inlineText(tree).indexOf(ADDRESS_ITEM), 'the lead-in is above the first item')
 })
 
-// A step control is painted by the stylesheet and never by the render: both controls carry the inline step class and neither carries a `style` attribute, which the page's own policy refuses.
-// What that class paints them with is read off the rendered controls in `test/browser/layout.spec.ts`, where a more specific rule or a reordered cascade is visible; a case reading the sheet's text cannot see either.
+// A step control is painted by the stylesheet and never by the render.
 test('both step controls carry the inline step class and no style attribute', () => {
 	const tree = viewPrimaryName(panelState({ target: ethTarget({ forward: null }) }), actions)
 	const controls = stepItems(tree).map(controlOf)
@@ -317,7 +311,7 @@ test('both step controls carry the inline step class and no style attribute', ()
 	}
 })
 
-// Both controls carry one word, so each one names the item's own sentence as its description: the sentence names the step's two subjects, which is what tells the two steps apart to a reader who hears the controls without seeing the numerals.
+// Both controls carry one word, so each one names the item's own sentence as its description.
 test('each control describes itself by its own item\'s sentence', () => {
 	const tree = viewPrimaryName(panelState({ target: ethTarget({ forward: null }) }), actions)
 	const descriptions = stepItems(tree).map((item) => {
@@ -332,7 +326,7 @@ test('each control describes itself by its own item\'s sentence', () => {
 	assert.notEqual(descriptions[0], descriptions[1], 'the two descriptions name different steps')
 })
 
-// Both steps stay on screen whatever the read answered: a step the chain already satisfies keeps its sentence and its control, and only the click is gone, so a reader who reloads between the two writes finds the same two steps.
+// Both steps stay on screen whatever the read answered: a step the chain already satisfies keeps its sentence and its control.
 test('a satisfied step keeps its control and renders it disabled', () => {
 	const tree = viewPrimaryName(panelState({ target: ethTarget() }), actions)
 
@@ -344,7 +338,7 @@ test('a satisfied step keeps its control and renders it disabled', () => {
 	assert.deepEqual(listItems(tree), [ADDRESS_ITEM, REVERSE_ITEM])
 })
 
-// Each item is its sentence and its control and nothing more, so the state a reader sees is the control's own: the satisfied step and the waiting one are told apart by which control is disabled, not by words between the sentence and the button.
+// Each item is its sentence and its control and nothing more.
 test('a done step and a waiting step state no words of their own', () => {
 	const satisfied = viewPrimaryName(panelState({ target: ethTarget() }), actions)
 	const waiting = viewPrimaryName(panelState({ target: ethTarget({ forward: OWNER }) }), actions)
@@ -362,7 +356,7 @@ test('a done step and a waiting step state no words of their own', () => {
 	])
 })
 
-// A name that needs no transaction at all keeps both items and disables both controls: the list states the process, and the reader reads the state off the two controls rather than off a sentence about what is already done.
+// A name that needs no transaction at all keeps both items and disables both controls.
 test('a name that needs no transaction renders both steps with both controls disabled', () => {
 	const tree = viewPrimaryName(panelState({ target: ethTarget(), eth: { status: 'set', name: 'alice.eth', system: 'eth' } }), actions)
 
@@ -372,14 +366,14 @@ test('a name that needs no transaction renders both steps with both controls dis
 	])
 })
 
-// The second step waits for the first one's transaction to confirm, which is the chain's answer rather than a fact this page remembers, so its control is disabled while the first one is offered.
+// The second step waits for the first one's transaction to confirm.
 test('the reverse step is disabled until the name resolves forward to the account', () => {
 	const tree = viewPrimaryName(panelState({ target: ethTarget({ forward: OWNER }) }), actions)
 
 	assert.deepEqual(itemControls(tree)[1], { text: STEP_LABEL, disabled: true, marks: 0 })
 })
 
-// A `.gwei` name its holder answers forward is the same state in the other system: the coin-60 getter falls back to the holder, so the first step has nothing to write.
+// A `.gwei` name its holder answers forward is the same state in the other system.
 test('a .gwei name its holder already answers leaves the reverse step alone live', () => {
 	const tree = viewPrimaryName(panelState({ target: gweiTarget() }), actions)
 
@@ -389,12 +383,12 @@ test('a .gwei name its holder already answers leaves the reverse step alone live
 	])
 })
 
-// The control that is running says so, and both controls stay disabled while any send from this page is in flight: the page has one send slot, so a second press could only be a second transaction under one intent.
+// The control that is running says so, and both controls stay disabled while any send from this page is in flight.
 test('the running step is the control whose write is in flight, with the spinner before the item\'s own word', () => {
-	const running = panelState({ target: ethTarget({ forward: null }), tx: { status: 'pending', epoch: 5, flow: 'primary', sentSteps: [] }, running: 'address' })
+	const running = panelState({ target: ethTarget({ forward: null }), tx: { status: 'pending', epoch: 5, flow: 'primary', sentSteps: [] }, lastChange: 'address' })
 	const tree = viewPrimaryName(running, actions)
 
-	// The running control keeps the item's own word and draws the wait before it, so the word a reader hears is unchanged and the mark is the only thing telling the two controls apart.
+	// The running control keeps the item's own word and draws the wait before it.
 	assert.deepEqual(itemControls(tree), [
 		{ text: STEP_LABEL, disabled: true, marks: 1 },
 		{ text: STEP_LABEL, disabled: true, marks: 0 },
@@ -407,9 +401,9 @@ test('the running step is the control whose write is in flight, with the spinner
 	assert.equal(attributeOf(mark, 'aria-hidden'), 'true')
 })
 
-// A clear is a third write with a control of its own, so it is the clear's label that changes while it runs: neither step may take the reader's press for its own.
+// A clear is a third write with a control of its own, so it is the clear's label that changes while it runs.
 test('a clear in flight is the clear control\'s own busy state', () => {
-	const clearing = panelState({ target: ethTarget(), gwei: { status: 'set', name: 'alice.gwei', system: 'gwei' }, tx: { status: 'pending', epoch: 5, flow: 'primary', sentSteps: [] }, running: 'clear' })
+	const clearing = panelState({ target: ethTarget(), gwei: { status: 'set', name: 'alice.gwei', system: 'gwei' }, tx: { status: 'pending', epoch: 5, flow: 'primary', sentSteps: [] }, lastChange: 'clear' })
 	const tree = viewPrimaryName(clearing, actions)
 
 	assert.equal(clearButton(tree).text, CLEAR_SENDING, 'the pressed clear control says what is running')
@@ -420,9 +414,9 @@ test('a clear in flight is the clear control\'s own busy state', () => {
 	])
 })
 
-// The mark is the panel's signal that a write can still settle, and it is the same rule the name box's `Read` follows: a write in flight draws it, and a hold the page has stopped waiting on keeps every control disabled with its own label and no ring, because the panel's own line is what says why.
+// The mark is the panel's signal that a write can still settle.
 test('a hold the page has stopped waiting on draws no mark on either step or on the clear', () => {
-	const options = { target: ethTarget(), gwei: { status: 'set', name: 'alice.gwei', system: 'gwei' }, running: 'clear' } as const
+	const options = { target: ethTarget(), gwei: { status: 'set', name: 'alice.gwei', system: 'gwei' }, lastChange: 'clear' } as const
 	const running = panelState({ ...options, tx: { status: 'pending', epoch: 5, flow: 'primary', sentSteps: [] } })
 	assert.deepEqual(clearButton(viewPrimaryName(running, actions)), { text: CLEAR_SENDING, disabled: true, marks: 1 }, 'the write the page is waiting on draws its mark')
 
@@ -477,7 +471,7 @@ test('a .gwei name another account holds with no recorded holder states the refu
 	assert.equal(inlineText(tree).includes('Connect the account that holds alice.gwei'), false, 'no sentence asks the reader to connect an account the panel says it cannot identify')
 })
 
-// The entry is what gives the tab its subject, so an edit after the read refuses both steps: the list keeps the read's own name in its sentences, and the alert names the Read button that reads the new one.
+// The entry is what gives the tab its subject, so an edit after the read refuses both steps.
 test('an entry that no longer holds the read\'s target refuses both steps and leaves the clear offered', () => {
 	const tree = viewPrimaryName(panelState({ target: ethTarget({ forward: null }), gwei: { status: 'set', name: 'alice.gwei', system: 'gwei' }, draft: 'bob.eth' }), actions)
 
@@ -489,7 +483,7 @@ test('an entry that no longer holds the read\'s target refuses both steps and le
 	assert.deepEqual(clearButton(tree), { text: CLEAR, disabled: false, marks: 0 }, 'the clear is still offered, and the refusal says so')
 })
 
-// A refusal a chain read answered reaches the panel's error channel when a click reports it, and it is alert text there because the element is inserted by the click: the region a name refusal fills is the banner slot above the list, which is on the page from the first render.
+// A refusal a chain read answered reaches the panel's error channel when a click reports it.
 test('a click\'s refusal is alert text rather than a status banner', () => {
 	const tree = viewPrimaryName(panelState({ target: gweiTarget(), error: { kind: 'not-owner', name: 'alice.gwei', holder: OWNER } }), actions)
 	const alert = elementsWhere(tree, 'role', 'alert').find((element) => renderedText(element).includes('does not hold'))
@@ -498,7 +492,7 @@ test('a click\'s refusal is alert text rather than a status banner', () => {
 	assert.equal(inlineText(alert), `Your account does not hold alice.gwei, so you cannot set the Ethereum address record. ${formatAddress(OWNER)} holds it. Connect the account that holds alice.gwei.`)
 })
 
-// The fresh read a click makes of the target can fail with the resolver this app cannot drive, and no other branch of this panel prints that answer, so the click's channel renders it as the status banner the record editor uses.
+// The fresh read a click makes of the target can fail with the resolver this app cannot drive.
 test('an unknown resolver the click reports is the panel\'s status banner', () => {
 	const tree = viewPrimaryName(panelState({ target: ethTarget(), error: { kind: 'unsupported', what: UNKNOWN_RESOLVER } }), actions)
 	const banners = elementsWithClass(tree, 'banner').filter((element) => renderedText(element) !== '')
@@ -519,7 +513,7 @@ test('a fault the click\'s round reported is alert text', () => {
 	assert.deepEqual(statedTextsWithRole(tree, 'alert'), ['The provider did not answer.'])
 })
 
-// The panel draws no duration field, so an `input` answer about the record editor's period has no control here to point at: the sentence still reaches the alert channel rather than leaving the one combination of kind and field rendering nothing.
+// The panel draws no duration field, so an `input` answer about the record editor's period has no control here to point at.
 test('an input answer about a field this panel does not draw is alert text', () => {
 	const message = 'The renewal period must be a whole number of years.'
 	const tree = viewPrimaryName(panelState({ target: ethTarget({ forward: null }), error: { kind: 'input', field: 'duration', message } }), actions)
@@ -529,8 +523,7 @@ test('an input answer about a field this panel does not draw is alert text', () 
 	assert.deepEqual(alertIds, [undefined], 'this panel draws no duration field, so the message has no control to point at')
 })
 
-// A tab whose read has not started is the state a wallet move leaves with the tab area still on the page, and it keeps the two steps on the panel with their controls disabled: each item's sentence names the account alone, and the account is known before any read.
-// A disabled control carries visible text saying why (docs/STYLE.md, section 9.7), so the alert slot states the store's own wording for the name the page does not hold: `noTargetText` asks for a name an emptied box owes the page, and reports a name the box holds that nothing has read.
+// A disabled control carries visible text saying why.
 test('an unread tab states the name the page does not hold and offers two disabled steps', () => {
 	const tree = viewPrimaryName(panelState({ read: { status: 'idle' } }), actions)
 	const typedTree = viewPrimaryName(panelState({ read: { status: 'idle' }, draft: 'alice.eth' }), actions)
@@ -540,15 +533,14 @@ test('an unread tab states the name the page does not hold and offers two disabl
 	assert.deepEqual(itemControls(tree).map((control) => control.disabled), [true, true], 'nothing is offered before anything is read')
 	assert.equal(elementsWithClass(tree, 'steps').length, 1, 'the list is on the page for a name the read has not named')
 	assert.equal(clearButton(tree).disabled, true, 'the clear is on the panel and waits for the read too')
-	// The region is on the page from the first render, so the round's marks land in content that is already there rather than arriving with the region that announces it.
+	// The region is on the page from the first render.
 	const region = statusRegion(tree)
 	assert.equal(attributeOf(region, 'aria-live'), 'polite')
 	assert.equal(elementsWhere(region, 'role', 'img').length, 0, 'an unread tab marks no value')
 	assert.deepEqual(valueLines(tree), ['', ''], 'neither line states a label for a read that never started, and neither carries a mark')
 })
 
-// A failed read states its fault in the first of the region's two value lines and keeps the shape the panel has in every other state: the second line holds nothing because no value answered for it, the retry is stated in the alert slot above the two steps, and the steps stay on the page disabled.
-// The fault is a sentence inside the region rather than a channel of its own, so a failure adds a sentence and no element.
+// A failed read states its fault in the first of the region's two value lines and keeps the shape the panel has in every other state.
 test('a failed read states the fault in its first value line and keeps the two steps', () => {
 	const tree = viewPrimaryName(panelState({ read: { status: 'failed', error: { kind: 'transport', message: 'The provider did not answer.' } } }), actions)
 
@@ -558,7 +550,7 @@ test('a failed read states the fault in its first value line and keeps the two s
 	assert.equal(elementsWhere(statusRegion(tree), 'role', 'img').length, 0, 'a failed round is not a round to mark')
 })
 
-// A settlement names the write that landed while the re-read it starts replaces the read, and a write that is not in flight never draws a wait on either step's control.
+// A settlement names the write that landed while the re-read it starts replaces the read.
 test('a settled write leaves the settlement copy and no running control', () => {
 	const settled = panelState({ target: ethTarget({ forward: null }), tx: { status: 'confirmed', epoch: 5, flow: 'primary', hashes: [], sentSteps: [] }, lastChange: 'address' })
 
@@ -566,7 +558,7 @@ test('a settled write leaves the settlement copy and no running control', () => 
 	assert.deepEqual(itemControls(viewPrimaryName(settled, actions)).map((control) => control.marks), [0, 0], 'no control claims a write that is not in flight')
 })
 
-// The clear is offered for `.gwei` alone, because `NameNFT` reads token id 0 as a clear and the ENSv1 registrar has no such path: the control is on the panel in both states, and only its `disabled` says whether it can be pressed.
+// The clear is offered for `.gwei` alone, because `NameNFT` reads token id 0 as a clear and the ENSv1 registrar has no such path.
 test('the clear control is on the panel in every state and enabled only for a `.gwei` primary name', () => {
 	const withGwei = viewPrimaryName(panelState({ target: ethTarget(), gwei: { status: 'set', name: 'alice.gwei', system: 'gwei' } }), actions)
 	const without = viewPrimaryName(panelState({ target: ethTarget() }), actions)
@@ -575,8 +567,7 @@ test('the clear control is on the panel in every state and enabled only for a `.
 	assert.deepEqual(clearButton(without), { text: CLEAR, disabled: true, marks: 0 })
 })
 
-// The elements the panel renders are the same while the round runs and after the answer lands, so nothing on the page is inserted, removed or moved when data arrives.
-// The comparison is the depth-first tag sequence with the spinners elided, plus every control's tag, `id` and `type`; text, a slot's child, `disabled` and the attributes carrying a datum are what may change.
+// The comparison is the depth-first tag sequence with the spinners elided, plus every control's tag, `id` and `type`.
 test('the panel renders one skeleton while the read runs and after it lands', () => {
 	const loading = viewPrimaryName(panelState({ target: ethTarget({ forward: null }), read: { status: 'loading' } }), actions)
 	const loaded = viewPrimaryName(panelState({ target: ethTarget({ forward: null }) }), actions)

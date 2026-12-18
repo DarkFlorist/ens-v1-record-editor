@@ -43,13 +43,13 @@ export const PENDING_SLOT: PendingSlot = { status: 'pending' }
 export type SlotValue = PendingSlot | { readonly status: 'value'; readonly text: string } | NothingToState
 
 // The two contents that have something to say, which is what a line's label may be paired with.
-export type LabelledSlotValue = Exclude<SlotValue, NothingToState>
+type LabelledSlotValue = Exclude<SlotValue, NothingToState>
 
 // The nodes a slot holds, at least one of them: a wait and a value each render a node, so a labelled line's content cannot be empty and a label with a full stop around nothing has no value to be built from.
-export type SlotNodes = readonly [VNode<State>, ...VNode<State>[]]
+type SlotNodes = readonly [VNode<State>, ...VNode<State>[]]
 
-// The one thing a caller of this module must keep: the line element and the slot's own element are the caller's, and a read changes only a slot's children (docs/DESIGN.md, "The tabbed shell and the one name"; docs/STYLE.md, section 9.2).
-// A line with nothing to state is clipped out of the flow by the stylesheet's rule rather than removed, so a slot that has to reserve its box while it is empty cannot be one of these: a record row's `On chain: ` hint carries the `.renew__hint` class, and that class's rules in `src/styles.css` reserve its lines — one for a text value, two at the page's floor, and the one to three an address takes as the row narrows — for that reason.
+// The one thing a caller of this module must keep: the line element and the slot's own element are the caller's, and a read changes only a slot's children.
+// A line with nothing to state is clipped out of the flow by the stylesheet's rule rather than removed, so a slot a panel keeps on the page while it is empty cannot be one of these: the element around it is the caller's, and `.panel__slot` is the class the sheet gives a one-line minimum height.
 export function viewSlot(value: LabelledSlotValue): SlotNodes
 export function viewSlot(value: NothingToState): readonly []
 export function viewSlot(value: SlotValue): readonly VNode<State>[]

@@ -7,8 +7,7 @@ import { repoRoot } from './repo-root.js'
 const ROOT = repoRoot(import.meta.url)
 const IMPORT_MAP_PATH = join(ROOT, 'vendor', 'importmap.json')
 
-// These four are the seeds `scripts/vendor.mjs` starts its walk from, not every bare specifier `src/` imports: the walk adds the rest, and whole-map coverage belongs to `verifyImportMap`.
-// A missing entry here is a blank page in the browser, not a build error.
+// These four are the seeds `scripts/vendor.mjs` starts its walk from, not every bare specifier `src/` imports.
 const REQUIRED_SPECIFIERS = ['hyperapp', 'micro-eth-signer/abi.js', '@adraffy/ens-normalize', '@noble/hashes/sha3.js']
 
 type ImportMap = Readonly<Record<string, string>>

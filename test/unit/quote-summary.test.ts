@@ -113,8 +113,7 @@ function printedAddresses(rendered: VNode<State>): readonly string[] {
 	return elementsWhere(rendered, 'class', 'panel__address').map(inlineText)
 }
 
-// The block's own lines in document order, so a case reads the total where the reader does rather than after every line of the other kind.
-// A line may carry a modifier class as well — the allowance line's two narrow lines are reserved by one — so the class list is read rather than the whole attribute.
+// A line may carry a modifier class as well — the allowance line's two narrow lines are reserved by one.
 function quoteLines(rendered: VNode<State>): readonly ElementVNode[] {
 	return elementTree(rendered).filter((element) => {
 		const className = attributeOf(element, 'class')
@@ -139,13 +138,13 @@ test('a holder that is the connected account is stated as you, with the whole ad
 	assert.deepEqual(printedAddresses(rendered), [formatAddress(WALLET)])
 })
 
-// Only a connected wallet has an account to compare a holder with, so a holder equal to this browser's account is still another account while no wallet is connected.
+// Only a connected wallet has an account to compare a holder with.
 test('a holder equal to the account is someone else while no wallet is connected', () => {
 	const answer: RenewalAnswer = { kind: 'eth', info: ethInfo({ ownership: { owner: WALLET, isWrapped: false } }), usdc: { balanceUnits: 0n, allowanceUnits: 0n } }
 	assert.equal(inlineText(row(landed(answer), DISCONNECTED)), `Owner: Someone else (${formatAddress(WALLET)}).`)
 })
 
-// An unwrapped name whose registry answer is the zero address records no owner at all, and that is the fact the row states: no account is printed, so the sentence stands in the row's own prose and the address span stays empty.
+// An unwrapped name whose registry answer is the zero address records no owner at all.
 test('a name the registry records no owner for says that no owner is recorded', () => {
 	const rendered = row(landed({ kind: 'eth', info: ethInfo({ ownership: { owner: null, isWrapped: false } }), usdc: { balanceUnits: 0n, allowanceUnits: 0n } }))
 
@@ -153,7 +152,7 @@ test('a name the registry records no owner for says that no owner is recorded', 
 	assert.deepEqual(printedAddresses(rendered), [''], 'the address slot stays on the page and holds nothing: no sentence is printed in the span every account is printed in')
 })
 
-// A wrapped name's registry answer is the wrapper contract rather than an account, so a wrapper that names no holder is a different fact from a name that records no owner, and the row states the one it was handed.
+// A wrapped name's registry answer is the wrapper contract rather than an account.
 test('a wrapped name whose wrapper names no holder says the wrapper named none', () => {
 	const rendered = row(landed({ kind: 'eth', info: ethInfo({ ownership: { owner: null, isWrapped: true } }), usdc: { balanceUnits: 0n, allowanceUnits: 0n } }))
 
@@ -161,7 +160,7 @@ test('a wrapped name whose wrapper names no holder says the wrapper named none',
 	assert.deepEqual(printedAddresses(rendered), [''])
 })
 
-// The row is on the panel before the answer lands, and the address slot is the span the answer fills: the mark is inside that span, so the landing replaces the mark rather than inserting the span.
+// The row is on the panel before the answer lands, and the address slot is the span the answer fills.
 test('a row whose answer is outstanding holds the mark inside the address slot', () => {
 	const rendered = row(PENDING_ANSWER)
 	const slots = elementsWhere(rendered, 'class', 'panel__address')
@@ -174,18 +173,17 @@ test('a row whose answer is outstanding holds the mark inside the address slot',
 	assert.equal(inlineText(rendered), 'Owner: .', 'the label and the punctuation around the slot are already there')
 })
 
-// A read this panel is not running is not a wait and not a sentence: the lead and the full stop belong to the answer, so they go with it, and the row states nothing rather than `Owner: .`.
-// The row and its address slot are the elements a landing fills, so both stay where they are and only the text around the slot is absent.
+// A read this panel is not running is not a wait and not a sentence.
 test('a row whose read never started states no sentence and keeps the address slot', () => {
 	const rendered = row(EMPTY_ANSWER)
 
 	assert.equal(inlineText(rendered), '', 'no label and no full stop are printed around an answer the page never asked for')
 	assert.equal(elementsWhere(rendered, 'role', 'img').length, 0, 'nothing is outstanding for a read that never started')
 	assert.deepEqual(printedAddresses(rendered), [''], 'the slot is still the address span the answer lands in, holding nothing')
-	assert.equal(elementsWhere(rendered, 'class', 'panel__meta panel__owner').length, 1, 'the row is still the line the panel renders, and it is the row whose own lines the sheet reserves')
+	assert.equal(elementsWhere(rendered, 'class', 'panel__meta').length, 1, 'the row is still the line the panel renders')
 })
 
-// Every line of the block is on the page while the round runs, each with the mark where its value lands and its label already printed: a reader watching the wait reads which values are outstanding.
+// Every line of the block is on the page while the round runs, each with the mark where its value lands and its label already printed.
 test('the .eth price block holds four lines with a mark in each slot while the round runs', () => {
 	const rendered = viewQuoteSummary({ answer: PENDING_ANSWER, decision: null, durationSeconds: ONE_YEAR })
 
@@ -196,7 +194,7 @@ test('the .eth price block holds four lines with a mark in each slot while the r
 	assert.equal(renderedText(alerts[0] as ElementVNode), '', 'and it holds nothing while no decision refuses the renewal')
 })
 
-// The same four lines are the same elements for a read this panel is not running, and no slot marks a wait: the block's frame is the panel's, and a spinner here would be a wait nothing is waiting on.
+// The same four lines are the same elements for a read this panel is not running.
 test('the .eth price block holds no mark for a read that never started', () => {
 	const rendered = viewQuoteSummary({ answer: EMPTY_ANSWER, decision: null, durationSeconds: ONE_YEAR })
 
@@ -205,7 +203,7 @@ test('the .eth price block holds no mark for a read that never started', () => {
 	assert.equal(elementsWhere(rendered, 'role', 'alert').length, 1, 'the refusal slot stays on the page holding nothing')
 })
 
-// The answer fills the same four lines, in the same elements: only the slots' contents change, and a decision that refuses the renewal empties the two lines this renewal produced and states its sentence in the refusal slot the block already holds.
+// The answer fills the same four lines, in the same elements.
 test('the .eth price block states the answer in the lines it already has', () => {
 	const rendered = viewQuoteSummary({ answer: landed(ETH_ANSWER), decision: ETH_READY, durationSeconds: ONE_YEAR })
 
@@ -218,7 +216,7 @@ test('the .eth price block states the answer in the lines it already has', () =>
 	assert.equal(elementsWhere(rendered, 'role', 'img').length, 0)
 })
 
-// The refusal takes the block's own slot rather than a line: it is a refused renewal rather than a total, so the label that introduces a figure is gone with the figure, and the sentence is prose at the block's foot rather than a value in the line the figure was in.
+// The refusal takes the block's own slot rather than a line.
 test('a refused .eth decision states its sentence in the block refusal slot', () => {
 	const rendered = viewQuoteSummary({ answer: landed(ETH_ANSWER), decision: ETH_REFUSED, durationSeconds: ONE_YEAR })
 	const [expiry, total] = lineTexts(rendered)
@@ -231,7 +229,7 @@ test('a refused .eth decision states its sentence in the block refusal slot', ()
 	assert.equal(attributeOf(alerts[0] as ElementVNode, 'class'), 'error panel__slot', 'the sentence wears the block slot the panel paints as danger')
 })
 
-// A released or never-registered name has no renewal to price, so the block's own lines are empty rather than refusing in a second sentence under the state sentence that already says it.
+// A released or never-registered name has no renewal to price.
 test('a name with no renewal leaves the block lines empty and the account figures in place', () => {
 	const answer: RenewalAnswer = { kind: 'eth', info: ethInfo({ state: { status: 'not-registered' }, quote: null }), usdc: { balanceUnits: 20_000_000n, allowanceUnits: 0n } }
 	const rendered = viewQuoteSummary({ answer: landed(answer), decision: ETH_REFUSED, durationSeconds: ONE_YEAR })
@@ -275,7 +273,7 @@ test('the .gwei price block states the fee, the balance and the total, with no l
 	assert.equal(renderedText(alerts[0] as ElementVNode), '', 'and it states nothing for a decision that accepts the renewal')
 })
 
-// The refusal is stated where the `.eth` block states its own, in the block's refusal slot, so both halves read the same and the two figures the refusal is about stay in their lines.
+// The refusal is stated where the `.eth` block states its own, in the block's refusal slot.
 test('a refused .gwei decision states its sentence in the block refusal slot', () => {
 	const rendered = viewGweiQuoteSummary({ answer: landed(GWEI_ANSWER), decision: GWEI_REFUSED })
 	const [expiry, fee, balance, total] = lineTexts(rendered)

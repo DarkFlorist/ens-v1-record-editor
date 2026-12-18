@@ -39,8 +39,7 @@ export type RecordRowProps = {
 // One editable row: its label, the box the reader types in, and the line stating what the chain holds behind that box.
 // A value cannot land in an `input` as an element, so the row's value slot is the stored-value line under it: that line is on the page in every state of the read and the landing replaces the wait inside it, while the box's own `value` changes in place.
 // The line is one labelled line under the page's one rule for those, so it states its prefix only while it has something to state — except the account row, which keeps its prefix because the span after it is the element the address lands in, and which holds `addressSlot` in every state for the same reason.
-// The line reserves its box even when it holds nothing, because a row whose hint adds nothing would otherwise lose a line while every other row kept one: the row keeps the height its hint may take while its value is outstanding, after a value that fits that height lands, and after the value turns out to need no hint.
-// The height is the row's own, because the lines a value takes are the value's: an account row and a coin row reserve the lines a full 42-character address takes beside the `On chain: ` prefix — one from 490 CSS px up, two from 489 down to 423 and three from 422 down, each boundary a measured wrap point of the rendered page — while a text row reserves the one line a prose value usually needs, plus the second the page's floor band gives it, and a longer one grows the row as any longer sentence does (docs/STYLE.md, section 9.2).
+// The line is on the page even when it holds nothing, because the row's `aria-describedby` names it in every state: the wait and the value land inside that line, and the row's own height follows whatever it states.
 export function viewRecordRow(actions: AppActions, props: RecordRowProps): VNode<State> {
 	const entry = props.entry
 	const key = recordFieldKey(entry.field)
@@ -65,14 +64,9 @@ export function viewRecordRow(actions: AppActions, props: RecordRowProps): VNode
 			'aria-invalid': message === null ? 'false' : 'true',
 			'aria-describedby': describedBy.join(' '),
 		}),
-		h<State>('p', { class: hintClass(entry.field), id: `${id}-current` }, viewSlotLine(line)),
+		h<State>('p', { class: 'renew__hint', id: `${id}-current` }, viewSlotLine(line)),
 		message === null ? null : h<State>('p', { class: 'error', id: `${id}-error`, role: 'alert' }, text(message)),
 	])
-}
-
-// The row's value line carries the reservation its own kind needs: an address is 42 characters with no break opportunity in it, so the line that states one beside its prefix wraps where a prose value does not, and the two classes are what let the sheet reserve each row's own height at each width.
-function hintClass(field: RecordField): string {
-	return field.kind === 'address' ? 'renew__hint renew__hint--address' : 'renew__hint'
 }
 
 // The stored-value line, decided by the round: the wait in the slot while it runs, the value its answer holds once it lands, and no sentence at all for a row the answer carries no value for or a read the panel has not started.

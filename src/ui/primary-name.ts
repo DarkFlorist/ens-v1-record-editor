@@ -9,10 +9,10 @@ import { parseName } from '../ens/names.js'
 import { ETH_ADDRESS_RECORD_PHRASE } from '../ens/records.js'
 import { errorText } from './format.js'
 import { addressSpan } from './address.js'
-import { viewDraftError, viewErrorBanner } from './form.js'
+import { viewErrorBanner } from './form.js'
 import { NOTHING_TO_STATE, viewButtonSpinner, viewReadStatus, viewSlot, viewSlotLine } from './status.js'
 import type { SlotLine, SlotValue } from './status.js'
-import { READ_ABOVE_TABS_PRESS, TX_NOTHING_SENT, TX_PENDING, TX_SEND_UNREPORTED, txAnsweredLateText, txRevertedTail, txSentTail, txUnansweredText, txUnconfirmedText, viewRetainedSend, viewTxStatus } from './tx-status.js'
+import { READ_ABOVE_TABS_PRESS, TX_SEND_UNREPORTED, txAnsweredLateText, txRevertedTail, txSentTail, txUnansweredText, txUnconfirmedText, viewRetainedSend, viewTxStatus } from './tx-status.js'
 import type { TxStatusText } from './tx-status.js'
 import { walletGateText } from './wallet-bar.js'
 
@@ -27,7 +27,7 @@ export const PRIMARY_CLEAR_SENDING = 'Clearing the .gwei primary name…'
 const PRIMARY_ADDRESS_CONFIRMED = `${ETH_ADDRESS_RECORD_PHRASE} confirmed.`
 
 // The list states the process and the order in its own shape — numbered items, the first above the second — so a disabled control adds no words of its own: an item is its sentence, whose first word is its control, and what the reader can send is read from those controls alone.
-// Both items' controls carry the same word, so copy never names a step by its control: `PRIMARY_FORWARD_NEEDED` in `app/state.ts` states the fact that unblocks a refused press, and the disabled control beside it is what says the step is not yet offered.
+// Both items' controls carry the same word, so copy never names a step by its control: `PRIMARY_FORWARD_NEEDED` in `app/state.ts` states the fact that unblocks a refused press, and the disabled control beside it is what says the step is not offered.
 
 // The value a line states for the one answer that says nothing is set at all: every other unset answer says which half of the check failed, so a dash is never printed for one of those.
 const PRIMARY_NAME_NONE = '-'
@@ -93,7 +93,8 @@ export function viewPrimaryName(state: State, actions: AppActions): VNode<State>
 
 // Both lines are on the page from the moment the read starts, each with a spinner where its value will land: the two systems are what the read answers, so a reader watching the wait reads which values are outstanding rather than a mark alone.
 // The line is the same element in both states and only its value changes, so the landing replaces the mark inside the line rather than adding a line beside it.
-// A round that failed states its fault in the first line: the region is this panel's channel for what the read has to say, and a line carrying a sentence is what keeps the region in the flow, because the stylesheet clips it only while both of its lines hold nothing. The sentence takes no label, because it is not a value of either system, and the second line keeps its place holding nothing.
+// A round that failed states its fault in the first line: the region is this panel's channel for what the read has to say, and a line carrying a sentence is what keeps the region in the flow, because the stylesheet clips it only while both of its lines hold nothing.
+// The sentence takes no label, because it is not a value of either system, and the second line keeps its place holding nothing.
 function nameLines(state: State, account: Address): readonly [VNode<State>, VNode<State>] {
 	const read = state.primary.read
 	const fault = read.status === 'failed' ? errorText(read.error) : null
@@ -131,9 +132,9 @@ function stepSubjectName(state: State): string | null {
 type StepState = { readonly step: PrimaryStep; readonly decision: PrimaryStepDecision }
 
 // The refusal the two steps share, or the first one a step is refused on its own: stated once above the list rather than beside each control.
-// A refusal a chain read answered is a status banner, which is the role docs/STYLE.md gives a fact the chain reported rather than a click this page refused; a refusal about the entry is the reader's own and is alert text.
+// A refusal a chain read answered is a status banner, the role for a fact the chain reported rather than a click this page refused; a refusal about the entry is the reader's own and is alert text.
 // A failed round keeps its own retry sentence beside the fault the error channel states, because the one control that retries it is the page's submit above the tabs; a round that is still running states its wait in the region alone, so both slots stay empty there.
-// A read the page has not started is the state a wallet move leaves with the tab area still on the page, and it states the store's own wording for the name the page does not hold — `noTargetText` — because the move empties the box while both step controls and the clear stay on the panel disabled, and a disabled control carries visible text saying why (docs/STYLE.md, section 9.7).
+// A read the page has not started is the state a wallet move leaves with the tab area still on the page, and it states the store's own wording for the name the page does not hold — `noTargetText` — because the move empties the box while both step controls and the clear stay on the panel disabled, and a disabled control carries visible text saying why.
 type RefusalStatement = {
 	readonly refusal: PrimaryRefusal
 	readonly isChainAnswer: boolean
@@ -152,7 +153,7 @@ function stepRefusal(state: State, steps: readonly StepState[]): RefusalStatemen
 }
 
 // The two slots a refusal is stated in, each in the element its role gives it: both are on the panel from the first render and hold nothing until a state of the read fills one, so the sentence is announced by a region that was already there rather than inserted with its own text.
-// The one that has nothing to say keeps its place in the document and keeps its line: the stylesheet reserves one line for a `panel__slot`, so a refusal short enough to fit it moves nothing, and a longer one grows that slot alone rather than appearing above the lead-in, both steps and the clear and taking their place.
+// The one that has nothing to say keeps its place in the document, so a refusal lands in a slot the panel already had rather than appearing above the lead-in, both steps and the clear.
 function viewRefusalSlots(refusal: RefusalStatement | null): readonly VNode<State>[] {
 	const banner = refusal !== null && refusal.isChainAnswer ? primaryRefusalNodes(refusal.refusal) : []
 	const alert = refusal !== null && !refusal.isChainAnswer ? primaryRefusalNodes(refusal.refusal) : []
@@ -203,7 +204,7 @@ function stepSentenceId(step: PrimaryStep): string {
 
 // The record the first step writes already pointing somewhere else is the mismatch the reader has to resolve, so it keeps the whole address they must act on: that account is one they copy into their wallet, so the checksummed form is printed in full.
 // The two items below state the writes that resolve it, so this line states the fact alone rather than the action a reader would otherwise read twice.
-// The paragraph is on the panel from the first render and holds nothing until the read answers the mismatch, and its line box is reserved by the stylesheet's `panel__slot` rule, so the sentence replaces an empty line rather than adding one above the lead-in and both steps.
+// The paragraph is on the panel from the first render and holds nothing until the read answers the mismatch, so the slot is on the panel in every state.
 function viewMismatch(read: PrimaryRead, addressDecision: PrimaryStepDecision | null): VNode<State> {
 	const target = read.status === 'loaded' ? read.target : null
 	if (target === null || target.forward === null || addressDecision === null || addressDecision.status !== 'ready') return h<State>('p', { class: 'panel__meta panel__slot' })
@@ -223,14 +224,12 @@ function primaryRefusalNodes(refusal: PrimaryRefusal): readonly VNode<State>[] {
 // The panel's error channel is filled by a click as well as by the read, so a holder the store carried reaches this one wording rather than a second copy of the sentence.
 // A click's refusal is alert text even though a name refusal is a status banner above the steps, because the element is inserted by the click rather than held from the first render: this channel's own sentence is the one a click adds, and the region a name refusal fills is `viewRefusalSlots`' banner, which is on the page from the start.
 // An `unsupported` answer is not the reader's own refusal but the answer a chain read gave, so it renders as `viewErrorBanner`'s status banner here, exactly as the record editor renders that kind in its own error channel: the fresh read a click makes of the target can fail with the unknown resolver, and no other branch of this panel prints that answer.
-// Every remaining kind is a fault of the round the click reads before it plans, which the reader can only retry, so it is alert text with no `id`, the way the record editor renders the same kinds.
+// Every remaining kind is a fault of the round the click reads before it plans, which the reader can only retry, so it is alert text with no `id`, the way the record editor renders the same kinds: this panel draws no field of its own, so an `input` answer states its message in the same alert.
 function viewPrimaryError(refusal: PrimaryRefusal | null): VNode<State> | null {
 	if (refusal === null) return null
 	if (refusal.kind === 'not-owner') return h<State>('p', { class: 'error', role: 'alert' }, primaryRefusalNodes(refusal))
 	if (refusal.kind === 'unsupported') return viewErrorBanner(refusal)
-	// This panel draws no duration field, so an `input` answer about the record editor's period is declined by `viewDraftError` and falls back to the alert every other kind of the round prints, which leaves no combination of kind and field rendering nothing.
-	const draftError = refusal.kind === 'input' ? viewDraftError(refusal, 'action', 'primary') : null
-	return draftError ?? h<State>('p', { class: 'error', role: 'alert' }, text(errorText(refusal)))
+	return h<State>('p', { class: 'error', role: 'alert' }, text(errorText(refusal)))
 }
 
 // `NameNFT` reads token id 0 as a clear, and the ENSv1 registrar has no such path, so the clear is offered for `.gwei` alone.
@@ -248,12 +247,10 @@ function primaryTxText(primary: PrimaryState): TxStatusText {
 	const revertedLead = wasAddress ? `Setting the ${ETH_ADDRESS_RECORD_PHRASE} reverted on chain` : wasCleared ? 'Clearing the primary name reverted on chain' : 'Setting the primary name reverted on chain'
 	const unchanged = wasAddress ? `the name's ${ETH_ADDRESS_RECORD_PHRASE} is unchanged` : wasCleared ? 'the primary name your account shows is unchanged' : 'no primary name was set'
 	return {
-		pending: TX_PENDING,
 		confirmed: () => confirmed,
 		revertedLead: () => revertedLead,
 		revertedTail: () => txRevertedTail(unchanged),
 		unconfirmed: txUnconfirmedText(wasAddress ? `the ${ETH_ADDRESS_RECORD_PHRASE} write was not confirmed` : wasCleared ? 'the clear was not confirmed' : 'the write was not confirmed'),
-		nothingSent: TX_NOTHING_SENT,
 		unreported: TX_SEND_UNREPORTED,
 		somethingSent: () => `The transaction was sent without a confirmed receipt, so it may still be mined. ${txSentTail('the transaction below', READ_ABOVE_TABS_PRESS)}`,
 		unanswered: () => txUnansweredText('The transaction already went to your wallet.'),

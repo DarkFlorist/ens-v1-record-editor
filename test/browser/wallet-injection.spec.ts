@@ -1,9 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
-// A wallet extension puts its EIP-1193 provider in the page's main world, and the usual way is a script element the extension creates and appends.
-// The scripted wallet the other specs install reaches the page through `addInitScript`, which runs outside the page's policy, so these two cases are the only ones that exercise the path a real extension must take.
-// The provider script here sets one global instead of a provider: what is under test is the page's policy, not the provider.
+// The scripted wallet the other specs install reaches the page through `addInitScript`.
 
 declare global {
 	interface Window {
@@ -19,13 +17,11 @@ const EXTENSION_REFUSAL = 'The policy reported a violation for the provider scri
 const REFUSED_PROVIDER_URL = 'https://example.invalid/provider.js'
 const CONTROL_REFUSAL = 'The same page did not report exactly one script-src or script-src-elem violation for the https: script it refuses, so the record of violations is not live and the empty list for the extension URL proves nothing'
 
-// The page defines no `script-src-elem` directive, so which name a browser reports here depends on whether it names the effective directive or the operative one; either name means the script element was refused.
-// The claim the control makes is therefore about there being one violation naming this URL rather than none, which is the difference the extension case depends on.
+// The page defines no `script-src-elem` directive.
 const REFUSED_PROVIDER_DIRECTIVES = ['script-src', 'script-src-elem']
 const REFUSED_PROVIDER_VIOLATIONS = REFUSED_PROVIDER_DIRECTIVES.map((directive) => `${directive} blocked ${REFUSED_PROVIDER_URL}`)
 
-// Every refusal the page reports, readable from the test afterwards, so a failure names the directive that blocked the injection instead of only a missing global.
-// The listener is an init script rather than an evaluation after `goto`, because it has to be in place before the document's own scripts run: a violation the page's load produces is refused by the browser before a later evaluation could record it, and it would otherwise leave the assertions below passing over a policy that had already refused something.
+// The listener is an init script rather than an evaluation after `goto`.
 async function recordPolicyViolations(page: Page): Promise<void> {
 	await page.addInitScript(() => {
 		window.__policyViolations = []
@@ -65,8 +61,7 @@ test('a wallet that injects its provider as an inline script reaches the page', 
 	expect(violations).toEqual([])
 })
 
-// The extension named here is not installed, so its load fails whether the URL is admitted or refused, and the assertion records only that the browser reported no `securitypolicyviolation`.
-// The control that follows is what turns that absence into a difference: the same page loads a `https:` script the policy refuses, and the browser must report exactly one violation, reported as `script-src` or `script-src-elem` and naming the refused URL, so a page whose violation record is dead fails the control rather than passing this case vacuously.
+// The control that follows is what turns that absence into a difference.
 test('a script element from an extension URL reports no policy violation', async ({ page }) => {
 	await recordPolicyViolations(page)
 	await page.goto('/')

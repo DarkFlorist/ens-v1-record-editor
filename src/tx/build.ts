@@ -1,4 +1,4 @@
-import { encodeCall, ethRenewerV1, gweiNameNft, gweiReverse, multicall3, reverseRegistrar, usdc } from '../eth/abi.js'
+import { encodeCall, ethRenewerV1, multicall3, nameNft, reverseRegistrar, usdc } from '../eth/abi.js'
 import { hexToBytes } from '../eth/hex.js'
 import type { Address, Hex } from '../ens/addresses.js'
 import { ENS_V1_REVERSE_REGISTRAR, ETH_RENEWER_V1, GWEI_NAME_NFT, MULTICALL3, USDC, ZERO_BYTES32 } from '../ens/addresses.js'
@@ -36,7 +36,7 @@ export const MIN_RENEWAL_YEARS = 1
 export const MAX_RENEWAL_YEARS = 10
 
 // Invalid counts are refused here rather than clamped, so a mistyped figure never silently becomes a different renewal.
-export function renewalYears(years: number): Result<number, TxBuildError> {
+function renewalYears(years: number): Result<number, TxBuildError> {
 	if (!Number.isInteger(years) || years < MIN_RENEWAL_YEARS || years > MAX_RENEWAL_YEARS) {
 		return failure('duration', `Type a whole number of years from ${MIN_RENEWAL_YEARS.toString()} to ${MAX_RENEWAL_YEARS.toString()}.`)
 	}
@@ -55,13 +55,13 @@ export function renewalYearsFromDraft(draft: string): Result<number, TxBuildErro
 	return renewalYears(/^[0-9]{1,2}$/.test(text) ? Number(text) : Number.NaN)
 }
 
-// A renewal adds to the expiry the name already has, never to the current time: a name renewed inside its grace period ends at expiry plus the period (docs/RESEARCH.md, section 12).
+// A renewal adds to the expiry the name already has, never to the current time: a name renewed inside its grace period ends at expiry plus the period.
 export function renewedExpirySeconds(expirySeconds: bigint, durationSeconds: bigint): bigint {
 	return expirySeconds + durationSeconds
 }
 
 // The approval is the quoted price and nothing above it, so the figure the wallet is asked to grant is the figure the panel printed.
-// The renewal contract pulls its own price at execution (docs/RESEARCH.md, section 2.2), so a price the chain has moved to makes the renewal revert against that allowance rather than taking a larger one: the app sends the price it showed, and a price change between the quote and the transaction mining makes the renewal fail rather than overcharge.
+// The renewal contract pulls its own price at execution, so a price the chain has moved to makes the renewal revert against that allowance rather than taking a larger one: the app sends the price it showed, and a price change between the quote and the transaction mining makes the renewal fail rather than overcharge.
 // A standing allowance larger than the quote would let the contract pull more than the page showed, so the approval is planned whenever the standing allowance differs from the quote, capping it at the quoted amount.
 export type ApproveRequirement = {
 	readonly isNeeded: boolean
@@ -139,7 +139,7 @@ export type GweiRenewalPlanInput = {
 }
 
 // `renew(uint256)` adds 365 days per call, so a multi-year renewal is one call per period, and one `Multicall3` transaction carries them all.
-// `allowFailure` is false: a partial renewal would leave the name on a shorter expiry than the user asked for (docs/RESEARCH.md, section 6).
+// `allowFailure` is false: a partial renewal would leave the name on a shorter expiry than the user asked for.
 // The balance verdict belongs to the plan because the wallet would otherwise refuse the batch, or the chain would revert it after the gas was paid.
 export function planGweiRenewal(input: GweiRenewalPlanInput): Result<readonly TxStep[], TxBuildError> {
 	if (input.tokenId <= 0n) return failure('name', 'A .gwei name has no token id, so it cannot be renewed.')
@@ -148,8 +148,8 @@ export function planGweiRenewal(input: GweiRenewalPlanInput): Result<readonly Tx
 		return failure('balance', 'Your wallet holds less ETH than this renewal costs, so it would revert. Add ETH to your account first.')
 	}
 
-	// The terms are spent as they were handed over rather than worked out again here: `getFee` is `pure`, so the fee the panel read cannot differ from the one the contract charges when the batch lands (docs/RESEARCH.md, section 13), and the value this plan carries is the price the user was shown.
-	const callData = hexToBytes(encodeCall(gweiNameNft.renew, input.tokenId))
+	// The terms are spent as they were handed over rather than worked out again here: `getFee` is `pure`, so the fee the panel read cannot differ from the one the contract charges when the batch lands, and the value this plan carries is the price the user was shown.
+	const callData = hexToBytes(encodeCall(nameNft.renew, input.tokenId))
 	const calls: Multicall3Call[] = []
 	for (let period = 0; period < input.terms.years; period += 1) {
 		calls.push({ target: GWEI_NAME_NFT, allowFailure: false, value: input.terms.feeWei, callData })
@@ -216,7 +216,7 @@ export type GweiPrimaryNamePlanInput = {
 
 // `setPrimaryName` reads a token id of 0 as a clear, so one call carries both the set and the clear and the plan is a single step either way.
 export function planGweiPrimaryName(input: GweiPrimaryNamePlanInput): Result<readonly TxStep[], TxBuildError> {
-	return { ok: true, value: [{ to: GWEI_NAME_NFT, data: encodeCall(gweiReverse.setPrimaryName, input.tokenId), valueWei: 0n }] }
+	return { ok: true, value: [{ to: GWEI_NAME_NFT, data: encodeCall(nameNft.setPrimaryName, input.tokenId), valueWei: 0n }] }
 }
 
 type Multicall3Call = {

@@ -11,7 +11,7 @@ import { describeExpiryStatus, formatRenewalPeriod, viewGweiQuoteSummary, viewOw
 import type { ExpiryStatusInput, RoundAnswer } from './quote-summary.js'
 import { NOTHING_TO_STATE, PENDING_SLOT, viewButtonSpinner, viewPendingSpinner, viewReadStatus, viewSlot, viewSlotLine } from './status.js'
 import type { ReadStatusContent, SlotLine, SlotValue } from './status.js'
-import { READ_ABOVE_TABS_PRESS, TX_NOTHING_SENT, TX_PENDING, TX_RENEWAL_CONFIRMED, TX_RENEWAL_REVERTED_LEAD, TX_RENEWAL_UNCONFIRMED, TX_SEND_UNREPORTED, txAnsweredLateText, txRevertedTail, txSentTail, txUnansweredText, txUnconfirmedText, viewRetainedSend, viewTxStatus } from './tx-status.js'
+import { READ_ABOVE_TABS_PRESS, TX_RENEWAL_CONFIRMED, TX_RENEWAL_REVERTED_LEAD, TX_RENEWAL_UNCONFIRMED, TX_SEND_UNREPORTED, txAnsweredLateText, txRevertedTail, txSentTail, txUnansweredText, txUnconfirmedText, viewRetainedSend, viewTxStatus } from './tx-status.js'
 import type { TxStatusText } from './tx-status.js'
 import { walletGateText } from './wallet-bar.js'
 
@@ -45,7 +45,7 @@ export function viewRenewal(state: State, actions: AppActions): VNode<State> {
 	// The price block and the steps are the body, and both need a subject: one test decides it, so the two cannot disagree about whether the body is on the panel.
 	// A round that failed keeps the body as well, because its fault is the read's own answer rather than a reason to take the panel's figures off the page: the failure is stated in the region above them and every slot the answer would have filled holds nothing.
 	// The refusal about this tab's own action is between the two, and it stands on the panel in both cases: the price block, that refusal and the step list are one run of the body, so the test for the body is written once rather than around each of its parts.
-	const actionError = viewDraftError(state.renewal.draftError, 'action', 'renew')
+	const actionError = viewDraftError(state.renewal.draftError, 'action')
 	const bodyNodes = subject === null ? [actionError] : [viewPrice(state, subject, read, decision), actionError, viewSteps(state, actions, subject, decision)]
 	return h<State>('div', { class: 'tabs__body' }, [
 		viewPeriodField({
@@ -55,11 +55,11 @@ export function viewRenewal(state: State, actions: AppActions): VNode<State> {
 			isInvalid: state.renewal.draftError !== null && state.renewal.draftError.kind === 'input' && state.renewal.draftError.field === 'duration',
 			disabled: isSendInFlight(state.tx),
 		}),
-		viewDraftError(state.renewal.draftError, 'duration', 'renew'),
+		viewDraftError(state.renewal.draftError, 'duration'),
 		viewReadStatus(readRegion(state)),
 		...bodyNodes,
 		// The two flows this panel renders the status of are the two it names: a flow whose status is on screen here is not reported as another tab's, because the sentence beside it would contradict the lines below.
-		// The two status regions below this list put `.gwei` first, the order every list naming both systems follows (the `.eth` before `.gwei` entry in docs/STYLE.md, section 12).
+		// The two status regions below this list put `.gwei` first, the order every list naming both systems follows.
 		viewTxStatus(gweiTx, gweiTxText()),
 		lastChange === null ? null : viewTxStatus(ethTx, ethTxText(lastChange)),
 		viewRetainedSend(state, ['gwei-renewal', 'eth-approval', 'eth-renewal']),
@@ -67,7 +67,7 @@ export function viewRenewal(state: State, actions: AppActions): VNode<State> {
 }
 
 // The region holds the wait while the round runs, the state sentence once it lands and the fault of a round that failed, as one element's content: the landing replaces the mark rather than adding a second line beside it, and a fault is a sentence the read states in the region it already has rather than a second channel above the panel's body.
-// A read the page has not started marks no wait, because nothing is outstanding, and it states the store's own wording for the name the page does not hold — `renewalEntryNotReadText`, the Renew tab's own ask rather than the Reverse tab's copy, because the name it asks for is the name to renew — for the one state that reaches a panel with no round behind it: a wallet move that dropped the read while the flow it superseded kept the tab area on the page, where every figure is absent and every control below is disabled (docs/STYLE.md, section 9.7).
+// A read the page has not started marks no wait, because nothing is outstanding, and it states the store's own wording for the name the page does not hold — `renewalEntryNotReadText`, the Renew tab's own ask rather than the Reverse tab's copy, because the name it asks for is the name to renew — for the one state that reaches a panel with no round behind it: a wallet move that dropped the read while the flow it superseded kept the tab area on the page, where every figure is absent and every control below is disabled.
 // The other idle state is a submit that never reached this slice — a subname, which this tab refuses into its own error channel and which leaves no subject here — so no body stands with disabled steps for a sentence to explain, and the panel's own refusal is what states that state.
 function readRegion(state: State): ReadStatusContent {
 	const read = state.renewal.read
@@ -146,7 +146,7 @@ function describeEthEntry(info: EthNameStatus): string {
 	return describeEntry(info, ETH_REGISTRATION_CLOSED)
 }
 
-// `.gwei` registration is not closed, it is simply not offered here, so this tail states that instead of borrowing the ENSv1 closure and leaves the reader no control to look for.
+// `.gwei` registration is not closed, it is not offered here, so this tail states that instead of borrowing the ENSv1 closure and leaves the reader no control to look for.
 function describeGweiEntry(info: GweiNameStatus): string {
 	return describeEntry(info, GWEI_REGISTRATION_NOT_OFFERED)
 }
@@ -240,12 +240,10 @@ const TX_RENEWAL_UNREPORTED = `The renewal was sent without a confirmed receipt,
 function ethTxText(step: RenewalStep): TxStatusText {
 	const settlement = ethSettlement(step)
 	return {
-		pending: TX_PENDING,
 		confirmed: () => (settlement === 'approval' ? TX_APPROVAL_CONFIRMED : TX_RENEWAL_CONFIRMED),
 		revertedLead: () => revertedLead(settlement),
 		revertedTail: () => revertedTail(settlement),
 		unconfirmed: settlement === 'approval' ? TX_APPROVAL_UNCONFIRMED : TX_RENEWAL_UNCONFIRMED,
-		nothingSent: TX_NOTHING_SENT,
 		unreported: settlement === 'approval' ? TX_APPROVAL_UNREPORTED : TX_SEND_UNREPORTED,
 		somethingSent: () => somethingSentText(settlement),
 		unanswered: (named) => txUnansweredText(ethSubmittedPhrase(named)),
@@ -277,12 +275,10 @@ const TX_GWEI_SUBMITTED = `The transaction carrying this renewal was sent withou
 
 function gweiTxText(): TxStatusText {
 	return {
-		pending: TX_PENDING,
 		confirmed: () => TX_RENEWAL_CONFIRMED,
 		revertedLead: () => TX_RENEWAL_REVERTED_LEAD,
 		revertedTail: () => txRevertedTail('no .gwei renewal took effect'),
 		unconfirmed: TX_RENEWAL_UNCONFIRMED,
-		nothingSent: TX_NOTHING_SENT,
 		unreported: TX_SEND_UNREPORTED,
 		somethingSent: () => TX_GWEI_SUBMITTED,
 		unanswered: () => txUnansweredText('The transaction carrying this renewal already went to your wallet.'),

@@ -1,21 +1,20 @@
 import { h, text } from 'hyperapp'
 import type { VNode } from 'hyperapp'
-import type { AppActions } from '../app/actions.js'
-import { GWEI_REGISTRATION_NOT_OFFERED, RECORDS_REREAD_LABEL, RESOLVER_SETTING_NOT_OFFERED, isSendInFlight, isSendProgressing, isWalletReadable, recordEntriesWithDrafts, recordsDraftBlocksSave, savingRecordPhrase, txStateFor, unknownHolderText } from '../app/state.js'
-import type { EthLoadedRecordsRead, GweiLoadedRecordsRead, LoadedRecordsRead, RecordsRead, RecordsState, State, TxState } from '../app/state.js'
+import type { AppActions, RecordAdderKind } from '../app/actions.js'
+import { GWEI_REGISTRATION_NOT_OFFERED, RECORDS_REREAD_LABEL, RESOLVER_SETTING_NOT_OFFERED, isSendInFlight, isSendProgressing, isWalletReadable, recordEntriesWithDrafts, recordsDraftBlocksSave, txStateFor, unknownHolderText } from '../app/state.js'
+import type { EthLoadedRecordsRead, GweiLoadedRecordsRead, LoadedRecordsRead, RecordsRead, State } from '../app/state.js'
 import type { Address } from '../ens/addresses.js'
 import type { GweiNoPermission, InactiveNameState } from '../ens/reads.js'
 import { parseRecordFieldKey, recordFieldLabel } from '../ens/records.js'
 import type { RecordEntry } from '../ens/records.js'
 import type { AppError, InputFieldName } from '../errors.js'
-import type { FailedStep } from '../wallet/executor.js'
 import { errorText, formatRecordCount } from './format.js'
 import { addressSpan } from './address.js'
 import { viewErrorBanner } from './form.js'
 import { viewRecordRow } from './record-row.js'
 import { NOTHING_TO_STATE, viewButtonSpinner, viewReadStatus } from './status.js'
 import type { ReadStatusContent } from './status.js'
-import { TX_NOTHING_SENT, TX_PENDING, TX_RECORDS_SENT_TAIL_PLURAL, TX_RECORDS_UNREPORTED_TAIL, TX_SEND_UNREPORTED, txAnsweredLateText, txRevertedTail, txUnconfirmedText, txUnansweredText, viewRetainedSend, viewTxStatus } from './tx-status.js'
+import { TX_RECORDS_SENT_TAIL_PLURAL, TX_SEND_UNREPORTED, txAnsweredLateText, txRevertedTail, txUnansweredText, txUnconfirmedText, viewRetainedSend, viewTxStatus } from './tx-status.js'
 import type { TxStatusText } from './tx-status.js'
 import { walletGateText } from './wallet-bar.js'
 
@@ -33,65 +32,23 @@ export function viewRecords(state: State, actions: AppActions): VNode<State> {
 	return h<State>('div', { class: 'tabs__body' }, [
 		viewReadStatus(readRegion(state.records.read)),
 		viewRecordsRead(state, actions),
-		viewTxStatus(recordsTx, recordsTxText(state.records, recordsTx)),
+		viewTxStatus(recordsTx, recordsTxText()),
 		viewRetainedSend(state, ['record-save']),
 	])
 }
 
-// One record is one transaction, so every sentence here names the record the queue is on or stopped at, and the queue is the only thing that can: a settlement that may have moved the chain starts a re-read, so the read is loading — or failed — by the time the outcome is on screen.
-// The submitted steps cannot name the record either, because a queue waiting for a receipt and a queue waiting for the next signature both record the same count.
-const TX_RECORDS_WRITE_UNATTRIBUTED = `This save was sent without a confirmed receipt, so it may still be mined. ${TX_RECORDS_SENT_TAIL_PLURAL}`
-
-// A sentence that opens on the queue's record names it as the target of the write, because a row label is a heading whose capitals cannot open a sentence.
-function recordsTxText(records: RecordsState, tx: TxState): TxStatusText {
-	const current = savingRecordPhrase(records)
-	const failedStep = tx.status === 'failed' ? tx.failedStep : null
+// The save is one transaction per changed record, and its report states the save as a whole: the queue's order and the record it stopped at are not named line by line, so every sentence here works for any number of records and the transactions the report lists below are the record of what it sent.
+function recordsTxText(): TxStatusText {
 	return {
-		pending: recordsPendingText(records),
 		confirmed: (sentCount) => (sentCount === 1 ? 'Records saved.' : `All ${formatRecordCount(sentCount)} saved.`),
-		revertedLead: () => (current === null ? 'The record write reverted on chain' : `The write to the ${current} reverted on chain`),
-		revertedTail: () => txRevertedTail(recordsLeftTail(records)),
-		unconfirmed: txUnconfirmedText(current === null ? 'the records were not saved' : `the ${current} write was not confirmed`),
-		nothingSent: TX_NOTHING_SENT,
+		revertedLead: () => 'The record write reverted on chain',
+		revertedTail: () => txRevertedTail('no other record of this save was sent'),
+		unconfirmed: txUnconfirmedText('the records were not saved'),
 		unreported: TX_SEND_UNREPORTED,
-		somethingSent: (sentCount) => (current === null ? TX_RECORDS_WRITE_UNATTRIBUTED : recordsStoppedText(current, records, sentCount, failedStep)),
-		unanswered: () => txUnansweredText(current === null ? 'The record write already went to your wallet.' : `The write to the ${current} already went to your wallet.`),
-		answeredLate: () => txAnsweredLateText(current === null ? 'The record write already went to your wallet.' : `The write to the ${current} already went to your wallet.`),
+		somethingSent: (sentCount) => `This save sent ${formatRecordCount(sentCount)} before it stopped, so what this save left on chain is not confirmed here. ${TX_RECORDS_SENT_TAIL_PLURAL}`,
+		unanswered: () => txUnansweredText('The record write already went to your wallet.'),
+		answeredLate: () => txAnsweredLateText('The record write already went to your wallet.'),
 	}
-}
-
-// The queue's head is the record being saved, and this line is the only place it can be named while its transaction is with the wallet: a queue holding one record names that record as the last one in it, not as one queued behind itself.
-function recordsPendingText(records: RecordsState): string {
-	const current = savingRecordPhrase(records)
-	if (current === null) return TX_PENDING
-	const left = records.saveOrder.length - 1
-	const after = left === 0 ? 'the last record in the queue' : `${formatRecordCount(left)} after it`
-	return `Saving the ${current}, ${after}…`
-}
-
-// A stopped queue names the record it stopped at, and what that step reached decides the rest: a step no wallet was asked for was never sent, a step the wallet answered with no hash may have been broadcast, and a step whose receipt could not be read leaves whether that record landed unknown.
-function recordsStoppedText(current: string, records: RecordsState, sentCount: number, failedStep: FailedStep | null): string {
-	if (failedStep === 'send-unreported') {
-		return `The ${current} went to your wallet with no transaction hash reported, so it may still be mined${recordsAfterText(records)}. ${TX_RECORDS_UNREPORTED_TAIL}`
-	}
-	if (failedStep === 'receipt-unknown') {
-		return `The ${current} was sent without a confirmed receipt, so whether it was mined is not known here${recordsAfterText(records)}. ${TX_RECORDS_SENT_TAIL_PLURAL}`
-	}
-	const left = records.saveOrder.length
-	return `${formatRecordCount(sentCount)} went to your wallet before the queue stopped at the ${current}, and ${formatRecordCount(left)} of this save ${left === 1 ? 'was' : 'were'} never sent. ${TX_RECORDS_SENT_TAIL_PLURAL}`
-}
-
-// The records behind the one the queue stopped at are the ones no transaction left before it, so they are counted only when there are some: the stopped record is never counted with them, because only its own class says whether it was sent.
-function recordsAfterText(records: RecordsState): string {
-	const left = records.saveOrder.length - 1
-	if (left === 0) return ''
-	return `, and ${formatRecordCount(left)} after it ${left === 1 ? 'was' : 'were'} never sent`
-}
-
-function recordsLeftTail(records: RecordsState): string {
-	const left = records.saveOrder.length - 1
-	if (left === 0) return 'no further record of this save was left to send'
-	return left === 1 ? 'the record after it was not sent' : `the ${formatRecordCount(left)} after it were not sent`
 }
 
 // The region's content: nothing while the round runs and after it lands, because every value this read waits for lands in a row of its own, and the fault of a round that failed.
@@ -126,7 +83,7 @@ function viewEthRecords(state: State, actions: AppActions, read: EthLoadedRecord
 		case 'writable':
 			return viewRecordsForm(state, actions, [])
 		case 'no-permission':
-			return viewRecordsForm(state, actions, noPermissionNodes(name, read.ownership.owner))
+			return viewRecordsForm(state, actions, notOwnerNodes(name, read.ownership.owner))
 		case 'no-resolver':
 			return viewRecordsForm(state, actions, noResolverNodes(name, read.inheritedResolver))
 	}
@@ -140,17 +97,9 @@ function viewGweiRecords(state: State, actions: AppActions, read: GweiLoadedReco
 }
 
 // Both sentences state the holder, then the one action, because a `.gwei` name has no resolver route and reconnecting that account is the only remedy: `NameNFT` answers on ownership and liveness alone, so an approval is no permission and an inactive name cannot be written at all.
-// The not-owner sentence names the holder twice, because the first names the fact and the second is the account to reconnect; a zero-address answer names no account, so that branch states the refusal and the fact and no remedy, because the only account it could name is the one the fact says this app cannot tell apart.
 function gweiRefusalNodes(name: string, permission: GweiNoPermission): readonly VNode<State>[] {
 	if (permission.reason !== 'not-owner') return [text(inactiveGweiText(name, permission.nameState))]
-	if (permission.owner === null) return [text(`${name} is not owned by your account. ${unknownHolderText(name)}`)]
-	return [
-		text(`${name} is owned by `),
-		addressSpan(permission.owner),
-		text('. Reconnect with '),
-		addressSpan(permission.owner),
-		text(' to change these records.'),
-	]
+	return notOwnerNodes(name, permission.owner)
 }
 
 // Each sentence states the fact of the state the read found, and only the grace window has a remedy on this page: a released name and a never-registered one end on the fact the Reverse panel states too, that this app registers no `.gwei` name here.
@@ -165,10 +114,10 @@ function inactiveGweiText(name: string, state: InactiveNameState): string {
 	}
 }
 
-// The refusal states who holds the name and the one action, because reconnecting that account is the remedy: the holder the same round's ownership read answered is printed whole, in its own sentence, so the reader copies it into their wallet before the sentence that asks them to reconnect it.
+// The refusal both systems' not-owner answers print, because reconnecting that account is the only remedy either has: the holder the same round's ownership read answered is printed whole in the sentence that states the fact and again in the sentence that asks the reader to reconnect it, because that account is one they copy into their wallet.
 // The resolver's own grant is not repeated here, because the dry run answers whether this account may write and never names another account, so the holder is the only account this sentence can name.
 // A read that determined no holder says so, rather than pointing at an account that may not exist: the registry records the wrapper for a wrapped name, and the wrapper reported no holder, and that branch states no remedy because the account it would name is the one the sentence says this app cannot identify.
-function noPermissionNodes(name: string, owner: Address | null): readonly VNode<State>[] {
+function notOwnerNodes(name: string, owner: Address | null): readonly VNode<State>[] {
 	if (owner === null) return [text(`${name} is not owned by your account. ${unknownHolderText(name)}`)]
 	return [
 		text(`${name} is owned by `),
@@ -217,8 +166,8 @@ function viewRecordsForm(state: State, actions: AppActions, refusal: readonly VN
 	const entries = recordEntriesWithDrafts(state.records)
 	return h<State>('div', { class: 'stack' }, [
 		h<State>('p', { class: 'banner panel__slot', role: 'status' }, refusal),
-		viewGroup(state, actions, entries, 'address', viewCoinAdder(state, actions, canWrite), canWrite),
-		viewGroup(state, actions, entries, 'text', viewTextAdder(state, actions, canWrite), canWrite),
+		viewGroup(state, actions, entries, 'address', viewAdder(state, actions, 'customCoin', canWrite), canWrite),
+		viewGroup(state, actions, entries, 'text', viewAdder(state, actions, 'customText', canWrite), canWrite),
 		viewGroup(state, actions, entries, 'contenthash', null, canWrite),
 		viewRecordsError(state.records.draftError, null),
 		state.records.notice === null ? null : h<State>('p', { class: 'notice', role: 'status' }, text(state.records.notice)),
@@ -249,56 +198,65 @@ function viewGroup(state: State, actions: AppActions, entries: readonly RecordEn
 	])
 }
 
-function viewTextAdder(state: State, actions: AppActions, canWrite: boolean): VNode<State> {
-	const isInvalid = state.records.draftError !== null && state.records.draftError.kind === 'input' && state.records.draftError.field === 'customText'
+// One adder for each record kind the form cannot list, and one view for both: the words and the input's own attributes are the only difference, so the table states them and the markup is written once.
+// The input carries its kind as its `name`, which is what the store's one changed handler reads, and the button dispatches the kind its own adder adds.
+type RecordAdderSpec = {
+	readonly label: string
+	readonly inputId: string
+	readonly inputClass: string
+	readonly draft: 'customTextKeyDraft' | 'customCoinTypeDraft'
+	readonly placeholder: string
+	readonly inputMode: string | undefined
+	readonly buttonLabel: string
+}
+
+const RECORD_ADDERS: Record<RecordAdderKind, RecordAdderSpec> = {
+	customText: {
+		label: 'Add a text record',
+		inputId: 'records-text-key',
+		inputClass: 'renew__input',
+		draft: 'customTextKeyDraft',
+		placeholder: 'com.discord',
+		inputMode: undefined,
+		buttonLabel: 'Add text record',
+	},
+	customCoin: {
+		label: 'Add a coin by SLIP-44 type',
+		inputId: 'records-coin-type',
+		inputClass: 'renew__input renew__input--narrow',
+		draft: 'customCoinTypeDraft',
+		placeholder: '501',
+		inputMode: 'numeric',
+		buttonLabel: 'Add coin record',
+	},
+}
+
+function viewAdder(state: State, actions: AppActions, kind: RecordAdderKind, canWrite: boolean): VNode<State> {
+	const spec = RECORD_ADDERS[kind]
+	const isInvalid = state.records.draftError !== null && state.records.draftError.kind === 'input' && state.records.draftError.field === kind
 	// Adding a field re-reads the records, so the control waits for the read on screen to land as well as for a send to settle.
 	const canAdd = canWrite && !isSendInFlight(state.tx)
 	return h<State>('div', { class: 'records__adder' }, [
-		h<State>('label', { class: 'renew__label', for: 'records-text-key' }, text('Add a text record')),
+		h<State>('label', { class: 'renew__label', for: spec.inputId }, text(spec.label)),
 		h<State>('div', { class: 'records__adder-row' }, [
 			h<State>('input', {
-				class: 'renew__input',
-				id: 'records-text-key',
+				class: spec.inputClass,
+				id: spec.inputId,
+				name: kind,
 				type: 'text',
+				inputmode: spec.inputMode,
 				autocomplete: 'off',
 				spellcheck: 'false',
-				placeholder: 'com.discord',
-				value: state.records.customTextKeyDraft,
-				oninput: actions.recordsCustomTextKeyChanged,
+				placeholder: spec.placeholder,
+				value: state.records[spec.draft],
+				oninput: actions.recordsCustomFieldChanged,
 				disabled: !canWrite,
 				'aria-invalid': isInvalid ? 'true' : 'false',
-				'aria-describedby': isInvalid ? recordsFieldErrorId('customText') : undefined,
+				'aria-describedby': isInvalid ? recordsFieldErrorId(kind) : undefined,
 			}),
-			// Adding a field re-reads the records, which is the read the write in flight was planned from, so the adder waits for the send to settle.
-			h<State>('button', { class: 'button', type: 'button', onclick: actions.recordsCustomTextAdded, disabled: !canAdd }, text('Add text record')),
+			h<State>('button', { class: 'button', type: 'button', onclick: [actions.recordsCustomFieldAdded, { kind }], disabled: !canAdd }, text(spec.buttonLabel)),
 		]),
-		isInvalid ? viewRecordsError(state.records.draftError, 'customText') : null,
-	])
-}
-
-function viewCoinAdder(state: State, actions: AppActions, canWrite: boolean): VNode<State> {
-	const isInvalid = state.records.draftError !== null && state.records.draftError.kind === 'input' && state.records.draftError.field === 'customCoin'
-	// The same wait as the text adder's: the read the field starts is the one this control cannot plan against until the one on screen has landed.
-	const canAdd = canWrite && !isSendInFlight(state.tx)
-	return h<State>('div', { class: 'records__adder' }, [
-		h<State>('label', { class: 'renew__label', for: 'records-coin-type' }, text('Add a coin by SLIP-44 type')),
-		h<State>('div', { class: 'records__adder-row' }, [
-			h<State>('input', {
-				class: 'renew__input renew__input--narrow',
-				id: 'records-coin-type',
-				type: 'text',
-				inputmode: 'numeric',
-				autocomplete: 'off',
-				placeholder: '501',
-				value: state.records.customCoinTypeDraft,
-				oninput: actions.recordsCustomCoinTypeChanged,
-				disabled: !canWrite,
-				'aria-invalid': isInvalid ? 'true' : 'false',
-				'aria-describedby': isInvalid ? recordsFieldErrorId('customCoin') : undefined,
-			}),
-			h<State>('button', { class: 'button', type: 'button', onclick: actions.recordsCustomCoinAdded, disabled: !canAdd }, text('Add coin record')),
-		]),
-		isInvalid ? viewRecordsError(state.records.draftError, 'customCoin') : null,
+		isInvalid ? viewRecordsError(state.records.draftError, kind) : null,
 	])
 }
 
@@ -307,7 +265,7 @@ function recordsFieldErrorId(field: InputFieldName): string {
 }
 
 // A `field` argument asks for the message about that one control, which is how an adder renders its own refusal beside its own input.
-// Without one, the panel renders every refusal no control of its own draws: a row's field and the two adders carry their own, and anything else — the save's own refusal, a resolver that moved since these values were read, a name-level one — is `role="alert"` text with no `id`, because no control points at it (docs/STYLE.md, section 7).
+// Without one, the panel renders every refusal no control of its own draws: a row's field and the two adders carry their own, and anything else — the save's own refusal, a resolver that moved since these values were read, a name-level one — is `role="alert"` text with no `id`, because no control points at it.
 function viewRecordsError(error: AppError | null, field: InputFieldName | null): VNode<State> | null {
 	if (error === null) return null
 	if (field !== null) {

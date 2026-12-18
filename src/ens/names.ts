@@ -38,12 +38,12 @@ export function normalizeName(candidate: string): Result<string, NameError> {
 	return { ok: true, value: normalized }
 }
 
-// The byte length of a label, which is what `.gwei` prices a name by: a one-byte label costs more than a five-byte one, and the count is UTF-8 bytes rather than characters (docs/RESEARCH.md, section 6).
+// The byte length of a label, which is what `.gwei` prices a name by: a one-byte label costs more than a five-byte one, and the count is UTF-8 bytes rather than characters.
 export function labelByteLength(label: string): number {
 	return new TextEncoder().encode(label).length
 }
 
-// keccak256(utf8(label)): the BaseRegistrar id component for a `.eth` name (docs/RESEARCH.md, section 4.1).
+// keccak256(utf8(label)): the BaseRegistrar id component for a `.eth` name.
 export function labelhash(label: string): Hex {
 	return bytesToHex(keccak_256(utf8ToBytes(label)))
 }
@@ -74,7 +74,7 @@ export function parseName(candidate: string): Result<ParsedName, NameError> {
 	const lastLabel = labels[labels.length - 1]
 	if (lastLabel === undefined || lastLabel.length === 0) return failure('That name is not a valid ENS name.')
 
-	// `.eth` and `.gwei` are independent systems with their own base nodes (docs/RESEARCH.md, sections 4 and 6).
+	// `.eth` and `.gwei` are independent systems with their own base nodes.
 	const tld = lastLabel === TLD_ETH ? TLD_ETH : lastLabel === TLD_GWEI ? TLD_GWEI : null
 	return {
 		ok: true,
@@ -87,7 +87,7 @@ export function parseName(candidate: string): Result<ParsedName, NameError> {
 	}
 }
 
-// The token id the renewal systems key on: uint256(labelhash) for `.eth`, the full namehash for `.gwei` (docs/RESEARCH.md, sections 4.1 and 6).
+// The token id the renewal systems key on: uint256(labelhash) for `.eth`, the full namehash for `.gwei`.
 // The two refusals state the fact and name no surface, because the panels word their own refusals (`app/actions.ts`) and a `.gwei` subname reaches this one from the Reverse panel, which would otherwise be told a rule about renewal.
 export function tokenIdFor(parsed: ParsedName): Result<bigint, NameError> {
 	if (parsed.tld === null) return failure(`${parsed.name} is not a .gwei or .eth name.`)

@@ -1,4 +1,4 @@
-import { COIN_ETH, CURATED_COINS, decodeCoinAddress, encodeCoinAddress, lookupCoin } from './coins.js'
+import { COIN_ETH, CURATED_COINS, MAX_COIN_TYPE, decodeCoinAddress, encodeCoinAddress, lookupCoin } from './coins.js'
 import { decodeContenthash, encodeContenthash, storedContenthashText } from './contenthash.js'
 import { isHexBytes } from './addresses.js'
 import type { Result } from '../result.js'
@@ -33,7 +33,7 @@ export type RecordDraftError = {
 	readonly message: string
 }
 
-export const TEXT_RECORD_KEYS = ['description', 'url', 'email', 'com.twitter', 'com.github', 'avatar'] as const
+const TEXT_RECORD_KEYS = ['description', 'url', 'email', 'com.twitter', 'com.github', 'avatar'] as const
 
 // The bytes a content-hash setter takes, refused in one sentence: this module raises it for a draft, and `ens/record-store.ts` raises the same sentence for a write request built from anywhere else, so the record kind has one refusal rather than one per tier.
 export const CONTENT_HASH_BYTES_TEXT = 'Type a content hash as 0x-prefixed bytes.'
@@ -73,7 +73,7 @@ export function parseRecordFieldKey(key: string): RecordField | null {
 	if (kind === 'address') {
 		if (!/^[0-9]+$/.test(rest)) return null
 		const coinType = BigInt(rest)
-		return coinType <= 4_294_967_295n ? { kind: 'address', coinType } : null
+		return coinType <= MAX_COIN_TYPE ? { kind: 'address', coinType } : null
 	}
 	if (kind === 'text') return rest.length === 0 ? null : { kind: 'text', key: rest }
 	return null
@@ -83,7 +83,8 @@ export function recordFieldLabel(field: RecordField): string {
 	switch (field.kind) {
 		case 'address': {
 			const coin = lookupCoin(field.coinType)
-			return coin.isCurated ? `${coin.name} address` : `Coin type ${coin.coinType.toString()} address`
+			// The coin table knows a coin by its encoder rather than by its label: raw hex bytes are the format of a coin type no row in the table names, so that kind is what decides whether the row can say the coin's name.
+			return coin.format.kind !== 'hex' ? `${coin.name} address` : `Coin type ${coin.coinType.toString()} address`
 		}
 		case 'text':
 			return field.key
@@ -102,7 +103,7 @@ export const ETH_ADDRESS_RECORD_PHRASE: string = recordFieldPhrase(ETH_ADDRESS_F
 
 // A content-hash row is edited in the text form, so its draft begins as the CID the stored bytes name: a box holding the ENSIP-7 bytes would ask the reader to decode them before they could recognise their own content hash.
 // A value this app cannot read keeps its bytes, because the row still has to show what the resolver holds and the panel says that it cannot read it.
-// A value it can read but cannot re-encode keeps its bytes too: the box would otherwise hold a draft the encoder refuses, and one such row would refuse every other row of the name's save (docs/DESIGN.md, "The record editor").
+// A value it can read but cannot re-encode keeps its bytes too: the box would otherwise hold a draft the encoder refuses, and one such row would refuse every other row of the name's save.
 function rowDraft(field: RecordField, value: string): string {
 	if (field.kind !== 'contenthash') return value
 	const shown = storedContenthashText(value)

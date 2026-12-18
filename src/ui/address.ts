@@ -6,11 +6,11 @@ import type { Address } from '../ens/addresses.js'
 import { keccak256Hex } from '../eth/hex.js'
 
 // How an address is printed, for every surface that prints one: this module's whole contract is the functions below, and its two rules are that an account is checksummed and that it is whole.
-// An account a sentence names is one the reader copies into their wallet, so no shortened form exists and no `title` stands in for the characters a short form would drop (docs/STYLE.md, section 6.8).
+// An account a sentence names is one the reader copies into their wallet, so no shortened form exists and no `title` stands in for the characters a short form would drop.
 
 // EIP-55 display casing.
 // The precondition is a programmer error rather than input from anywhere: every `Address` in state comes from a literal or from `parseAddress`, and the type itself carries no length, so a run that is not 42 characters cannot be printed whole and is refused here rather than coming out short.
-// It is the one assertion this module makes, and it is the shape that docs/STYLE.md, section 7.2 sanctions: a formatter throws on a mistake this repository can make, never on anything a reader typed.
+// It is the one assertion this module makes, and it is the shape this repository allows: a formatter throws on a mistake this repository can make, never on anything a reader typed.
 export function formatAddress(address: Address): string {
 	// Held as a plain string, because the guard narrows an `Address` to `never` on the failing side and the message states what arrived.
 	const run: string = address
